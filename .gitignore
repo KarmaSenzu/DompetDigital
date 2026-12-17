@@ -1,5 +1,5 @@
 HELP.md
-target/
+**/target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
@@ -14,7 +14,7 @@ target/
 .sts4-cache
 
 ### IntelliJ IDEA ###
-.idea
+.idea/
 *.iws
 *.iml
 *.ipr
@@ -32,8 +32,19 @@ build/
 ### VS Code ###
 .vscode/
 
+### Android / Mobile (Kotlin) ###
+mobile/.gradle/
+mobile/**/build/
+mobile/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
 ### Environment & Secret Lokal ###
 .env
+**/.env
+*.local.properties
 application-local.properties
 
 ### macOS ###

@@ -1,0 +1,26 @@
+# Task Plan — Dompet Digital
+
+Dokumen memori kerja agar tujuan proyek tidak bergeser lintas sesi maupun lintas model AI.
+
+## Tujuan Akhir
+
+Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan:
+1. **Backend (`backend/`)**: REST API Spring Boot yang aman, tervalidasi, transaksional (`@Transactional`), teruji unit/integration test, dan siap di-deploy dengan Docker.
+2. **Frontend (`mobile/`)**: Aplikasi Android Kotlin yang dikerjakan melalui alur kolaborasi GitHub (branching + Pull Request ke `main`).
+
+## Status Tahapan
+
+- [x] Setup Spring Boot 4.2.0 + koneksi PostgreSQL Supabase (Session Pooler)
+- [x] Register (BCrypt) & Login (JWT `jjwt 0.12.6`)
+- [x] Proteksi endpoint dengan `JwtFilter` & `SecurityConfig` (stateless, 401 untuk unauthenticated)
+- [x] Perbaikan keamanan DTO (`RegisterRequest`, `UserResponse`, `GET /api/users/me`, hapus `POST /api/users`)
+- [x] Pemindahan secret ke `.env` + `.gitignore` + komentar alur di tiap file Java
+- [x] Penataan repo menjadi monorepo (`backend/`, `mobile/`, `docs/`)
+- [ ] Refactor package backend menjadi *Package by Feature* (`config`, `auth`, `user`, `common`)
+- [ ] Validasi input (`spring-boot-starter-validation`) + `@RestControllerAdvice` + `LoginRequest` DTO
+- [ ] Cek keberadaan user di database pada `JwtFilter` (opsional / penguatan auth)
+- [ ] Entity `Transaksi` (RLS aktif di Supabase) + Service Transfer `@Transactional` + Locking anti-race condition
+- [ ] Endpoint riwayat transaksi milik user login (pagination)
+- [ ] Automated test (unit test service + integration test controller)
+- [ ] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
+- [ ] Inisialisasi frontend `mobile/` (Kotlin Android) via branch kolaborator

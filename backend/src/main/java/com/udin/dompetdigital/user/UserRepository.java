@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.user;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;

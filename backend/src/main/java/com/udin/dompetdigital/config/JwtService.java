@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.config;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;

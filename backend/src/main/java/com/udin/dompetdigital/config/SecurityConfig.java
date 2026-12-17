@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

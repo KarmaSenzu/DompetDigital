@@ -16,7 +16,7 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Perbaikan keamanan DTO (`RegisterRequest`, `UserResponse`, `GET /api/users/me`, hapus `POST /api/users`)
 - [x] Pemindahan secret ke `.env` + `.gitignore` + komentar alur di tiap file Java
 - [x] Penataan repo menjadi monorepo (`backend/`, `mobile/`, `docs/`)
-- [ ] Refactor package backend menjadi *Package by Feature* (`config`, `auth`, `user`, `common`)
+- [x] Refactor package backend menjadi *Package by Feature* (`config`, `auth`, `user`, `common`)
 - [ ] Validasi input (`spring-boot-starter-validation`) + `@RestControllerAdvice` + `LoginRequest` DTO
 - [ ] Cek keberadaan user di database pada `JwtFilter` (opsional / penguatan auth)
 - [ ] Entity `Transaksi` (RLS aktif di Supabase) + Service Transfer `@Transactional` + Locking anti-race condition

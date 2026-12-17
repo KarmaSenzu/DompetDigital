@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.auth;
 
 /**
  * DTO (Data Transfer Object) khusus untuk menampung JSON body saat POST /api/auth/register.

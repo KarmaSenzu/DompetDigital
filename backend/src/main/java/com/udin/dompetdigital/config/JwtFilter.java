@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

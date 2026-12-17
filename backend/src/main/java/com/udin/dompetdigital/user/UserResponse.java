@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.user;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;

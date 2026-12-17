@@ -1,4 +1,8 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.auth;
+
+import com.udin.dompetdigital.config.JwtService;
+import com.udin.dompetdigital.user.User;
+import com.udin.dompetdigital.user.UserRepository;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

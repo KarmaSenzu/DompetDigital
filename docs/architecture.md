@@ -10,7 +10,7 @@ Dokumen ini menjadi pegangan struktur kode agar seluruh kontributor dan AI assis
 
 ## 2. Target Struktur Package Backend (`backend/src/main/java/com/udin/dompetdigital/`)
 
-Saat ini class masih berada di satu package root. Sebelum menambah fitur `Transaksi`, refactor bertahap ke **Package by Feature**:
+Package `config/`, `auth/`, dan `user/` sudah diterapkan; package `transaksi/` dan `common/` akan ditambahkan pada tahap berikutnya:
 
 ```text
 com.udin.dompetdigital/

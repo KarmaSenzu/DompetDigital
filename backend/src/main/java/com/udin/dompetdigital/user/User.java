@@ -1,4 +1,4 @@
-package com.udin.dompetdigital;
+package com.udin.dompetdigital.user;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;

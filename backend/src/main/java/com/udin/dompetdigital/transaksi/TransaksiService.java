@@ -1,0 +1,92 @@
+package com.udin.dompetdigital.transaksi;
+
+import com.udin.dompetdigital.common.ApiException;
+import com.udin.dompetdigital.user.User;
+import com.udin.dompetdigital.user.UserRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.Locale;
+
+/**
+ * Layer logika bisnis untuk fitur transfer antar akun (di Laravel mirip Action/Service Class + DB::transaction).
+ * Memisahkan aturan bisnis dari TransaksiController agar mudah diuji (unit test) dan dipelihara.
+ * Dipanggil oleh: TransaksiController -> berkomunikasi dengan UserRepository &amp; TransaksiRepository.
+ */
+@Service
+public class TransaksiService {
+
+    private final UserRepository userRepository;
+    private final TransaksiRepository transaksiRepository;
+
+    public TransaksiService(UserRepository userRepository,
+                            TransaksiRepository transaksiRepository) {
+        this.userRepository = userRepository;
+        this.transaksiRepository = transaksiRepository;
+    }
+
+    /**
+     * Memproses transfer saldo secara atomik di dalam satu transaksi database (@Transactional).
+     * Jika terjadi error di tengah jalan, seluruh perubahan saldo dan catatan transaksi otomatis di-rollback.
+     *
+     * Perlindungan concurrency: mengunci baris pengirim &amp; penerima di PostgreSQL (SELECT ... FOR UPDATE)
+     * dengan urutan ID terkecil ke terbesar untuk mencegah race condition sekaligus menghindari deadlock
+     * (misal saat user A transfer ke B bersamaan dengan B transfer ke A).
+     */
+    @Transactional
+    public TransaksiResponse transfer(String emailPengirimAsli, TransferRequest request) {
+        String emailPengirim = emailPengirimAsli.trim().toLowerCase(Locale.ROOT);
+        String emailPenerima = request.emailPenerima().trim().toLowerCase(Locale.ROOT);
+        BigDecimal jumlah = request.jumlah();
+
+        if (emailPengirim.equals(emailPenerima)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Tidak bisa transfer ke akun sendiri");
+        }
+
+        if (jumlah.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Jumlah transfer harus lebih dari 0");
+        }
+
+        Long pengirimId = userRepository.findIdByEmail(emailPengirim)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Akun pengirim tidak ditemukan"));
+
+        Long penerimaId = userRepository.findIdByEmail(emailPenerima)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Akun penerima tidak ditemukan"));
+
+        // Kunci kedua baris User berurutan dari ID terkecil agar tidak terjadi deadlock antar request paralel
+        Long idPertama = Math.min(pengirimId, penerimaId);
+        Long idKedua = Math.max(pengirimId, penerimaId);
+
+        User userPertama = userRepository.findByIdForUpdate(idPertama)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Akun tidak ditemukan"));
+        User userKedua = userRepository.findByIdForUpdate(idKedua)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Akun tidak ditemukan"));
+
+        User pengirim = pengirimId.equals(idPertama) ? userPertama : userKedua;
+        User penerima = penerimaId.equals(idPertama) ? userPertama : userKedua;
+
+        if (pengirim.getSaldo().compareTo(jumlah) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Saldo tidak mencukupi");
+        }
+
+        pengirim.setSaldo(pengirim.getSaldo().subtract(jumlah));
+        penerima.setSaldo(penerima.getSaldo().add(jumlah));
+
+        userRepository.save(pengirim);
+        userRepository.save(penerima);
+
+        Transaksi transaksi = new Transaksi();
+        transaksi.setPengirim(pengirim);
+        transaksi.setPenerima(penerima);
+        transaksi.setJumlah(jumlah);
+        transaksi.setCatatan(request.catatan() != null && !request.catatan().isBlank()
+                ? request.catatan().trim()
+                : null);
+        transaksi.setStatus(StatusTransaksi.BERHASIL);
+
+        Transaksi tersimpan = transaksiRepository.save(transaksi);
+        return TransaksiResponse.dari(tersimpan);
+    }
+}

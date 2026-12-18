@@ -44,6 +44,15 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Menangani ApiException dari layer Service (misal 400 saldo kurang, 404 penerima tidak ditemukan).
+     */
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ApiError> tanganiApiException(ApiException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiError.dari(ex.getStatus().value(), ex.getMessage()));
+    }
+
+    /**
      * Jaring pengaman terakhir untuk error tak terduga agar server tidak membocorkan stack trace internal ke luar.
      */
     @ExceptionHandler(Exception.class)

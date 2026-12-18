@@ -1,13 +1,17 @@
 package com.udin.dompetdigital.user;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 /**
  * Penghubung ke tabel "users" di PostgreSQL (mirip query Eloquent di Laravel).
  * Dengan extends JpaRepository<User, Long>, Spring Data JPA otomatis membuatkan method dasar
  * seperti save(), findById(), findAll(), delete() tanpa perlu tulis SQL manual.
- * Dipanggil oleh: AuthController (register & login) dan UserController (profilSaya).
+ * Dipanggil oleh: AuthController, UserController, JwtFilter, dan TransaksiService.
  */
 public interface UserRepository extends JpaRepository<User, Long> {
 
@@ -23,4 +27,19 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * Dipakai oleh: JwtFilter untuk memastikan pemilik token JWT masih ada di database.
      */
     boolean existsByEmail(String email);
+
+    /**
+     * Mengambil hanya ID user berdasarkan email tanpa memuat entity User ke cache Hibernate.
+     * Dipakai oleh: TransaksiService sebelum melakukan row-level locking agar urutan kunci deterministik (cegah deadlock).
+     */
+    @Query("SELECT u.id FROM User u WHERE u.email = :email")
+    Optional<Long> findIdByEmail(@Param("email") String email);
+
+    /**
+     * Mengambil User sekaligus mengunci barisnya di PostgreSQL (SELECT ... FOR UPDATE) selama transaksi berjalan.
+     * Dipakai oleh: TransaksiService.transfer() untuk mencegah race condition / double spending.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 }

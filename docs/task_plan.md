@@ -20,7 +20,7 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Validasi input (`spring-boot-starter-validation`) + `@RestControllerAdvice` + `LoginRequest` DTO
 - [x] Cek keberadaan user di database pada `JwtFilter` (penguatan auth)
 - [x] Entity `Transaksi` (aktifkan RLS di Supabase) + Service Transfer `@Transactional` + Locking anti-race condition
-- [ ] Endpoint riwayat transaksi milik user login (pagination)
+- [x] Endpoint riwayat transaksi milik user login (pagination)
 - [ ] Automated test (unit test service + integration test controller)
 - [ ] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
 - [ ] Inisialisasi frontend `mobile/` (Kotlin Android) via branch kolaborator

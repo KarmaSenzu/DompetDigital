@@ -17,4 +17,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * Mengembalikan Optional agar kita wajib mengecek apakah user ada atau kosong (menghindari NullPointerException).
      */
     Optional<User> findByEmail(String email);
+
+    /**
+     * Mengecek apakah email terdaftar di tabel "users" tanpa memuat seluruh data user (lebih ringan dari findByEmail).
+     * Dipakai oleh: JwtFilter untuk memastikan pemilik token JWT masih ada di database.
+     */
+    boolean existsByEmail(String email);
 }

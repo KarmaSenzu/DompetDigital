@@ -17,8 +17,8 @@ com.udin.dompetdigital/
 ├── config/       # SecurityConfig, JwtFilter, JwtService
 ├── auth/         # AuthController, RegisterRequest, LoginRequest
 ├── user/         # User, UserRepository, UserController, UserResponse
-├── transaksi/    # Transaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TransaksiResponse
-└── common/       # ApiException, ApiError, GlobalExceptionHandler (@RestControllerAdvice)
+├── transaksi/    # Transaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TransaksiResponse, RiwayatTransaksiResponse
+└── common/       # ApiException, ApiError, HalamanResponse, GlobalExceptionHandler (@RestControllerAdvice)
 ```
 
 ## 3. Aturan Inti (Wajib Dijaga)

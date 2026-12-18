@@ -6,6 +6,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -41,6 +42,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> tanganiJsonRusak(HttpMessageNotReadableException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiError.dari(HttpStatus.BAD_REQUEST.value(), "Format JSON tidak valid atau body kosong"));
+    }
+
+    /**
+     * Menangani parameter query/path yang tipe datanya salah (misal ?page=abc padahal harus angka).
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> tanganiParameterSalah(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiError.dari(HttpStatus.BAD_REQUEST.value(),
+                        "Format parameter '" + ex.getName() + "' tidak valid"));
     }
 
     /**

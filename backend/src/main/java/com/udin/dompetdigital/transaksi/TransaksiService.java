@@ -1,8 +1,13 @@
 package com.udin.dompetdigital.transaksi;
 
 import com.udin.dompetdigital.common.ApiException;
+import com.udin.dompetdigital.common.HalamanResponse;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,5 +93,33 @@ public class TransaksiService {
 
         Transaksi tersimpan = transaksiRepository.save(transaksi);
         return TransaksiResponse.dari(tersimpan);
+    }
+
+    /**
+     * Mengambil riwayat transaksi (uang masuk &amp; uang keluar) milik user yang sedang login dengan pagination.
+     * Memakai @Transactional(readOnly = true) agar Hibernate tidak melacak perubahan entity (lebih hemat memori &amp; cepat).
+     */
+    @Transactional(readOnly = true)
+    public HalamanResponse<RiwayatTransaksiResponse> riwayat(String emailUserAsli, int page, int size) {
+        if (page < 0 || size < 1 || size > 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Parameter page minimal 0 dan size harus antara 1 sampai 50");
+        }
+
+        String email = emailUserAsli.trim().toLowerCase(Locale.ROOT);
+        Long userId = userRepository.findIdByEmail(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(Sort.Direction.DESC, "dibuatPada", "id")
+        );
+
+        Page<RiwayatTransaksiResponse> hasil = transaksiRepository
+                .findRiwayatByUserId(userId, pageable)
+                .map(transaksi -> RiwayatTransaksiResponse.dari(transaksi, userId));
+
+        return HalamanResponse.dari(hasil);
     }
 }

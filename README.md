@@ -27,6 +27,17 @@ DompetDigital/
    ```
    *(Di IntelliJ IDEA: klik kanan `backend/pom.xml` → **Add as Maven Project**, lalu jalankan `DompetDigitalApplication`.)*
 
+## Menjalankan via Docker (dari root repository)
+
+Pastikan `backend/.env` sudah terisi, lalu jalankan:
+```bash
+docker compose up --build -d
+```
+
+## Skema Database (Flyway)
+
+Migrasi database dikelola oleh Flyway di `backend/src/main/resources/db/migration/` (`ddl-auto=validate`). Setiap menambah tabel baru di migrasi, aktifkan RLS tanpa policy di Supabase Dashboard.
+
 ## Alur Kolaborasi GitHub
 
 - `main` → branch stabil (siap dijalankan & deploy). Tidak push langsung untuk fitur baru.

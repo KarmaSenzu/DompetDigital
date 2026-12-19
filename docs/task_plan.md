@@ -22,5 +22,5 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Entity `Transaksi` (aktifkan RLS di Supabase) + Service Transfer `@Transactional` + Locking anti-race condition
 - [x] Endpoint riwayat transaksi milik user login (pagination)
 - [x] Automated test (unit test service + integration test controller)
-- [ ] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
+- [x] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
 - [ ] Inisialisasi frontend `mobile/` (Kotlin Android) via branch kolaborator

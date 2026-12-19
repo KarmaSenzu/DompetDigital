@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+target/
+.idea/
+.git/
+*.iml
+.DS_Store

@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dompet-digital-backend
+    ports:
+      - "8080:8080"
+    # Memuat kredensial DB & JWT dari backend/.env (di server produksi, file .env dibuat langsung di server)
+    env_file:
+      - ./backend/.env
+    environment:
+      # Matikan log SQL di container produksi agar log bersih dan performa lebih baik
+      JPA_SHOW_SQL: "false"
+    restart: unless-stopped

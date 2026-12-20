@@ -23,4 +23,4 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Endpoint riwayat transaksi milik user login (pagination)
 - [x] Automated test (unit test service + integration test controller)
 - [x] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
-- [ ] Inisialisasi frontend `mobile/` (Kotlin Android) via branch kolaborator
+- [x] Inisialisasi frontend `mobile/` (Kotlin Android Jetpack Compose + Retrofit + Keystore)

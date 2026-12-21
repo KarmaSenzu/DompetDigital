@@ -27,6 +27,12 @@ public class User {
     @Column(nullable = false)
     private String password;
 
+    @Column(name = "nomor_rekening", nullable = false, unique = true, length = 20)
+    private String nomorRekening;
+
+    @Column(name = "pin_hash")
+    private String pinHash;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal saldo = BigDecimal.ZERO;
 
@@ -39,6 +45,11 @@ public class User {
     public void setEmail(String email) { this.email = email; }
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }
+    public String getNomorRekening() { return nomorRekening; }
+    public void setNomorRekening(String nomorRekening) { this.nomorRekening = nomorRekening; }
+    public String getPinHash() { return pinHash; }
+    public void setPinHash(String pinHash) { this.pinHash = pinHash; }
+    public boolean sudahAturPin() { return pinHash != null && !pinHash.isBlank(); }
     public BigDecimal getSaldo() { return saldo; }
     public void setSaldo(BigDecimal saldo) { this.saldo = saldo; }
     public LocalDateTime getDibuatPada() { return dibuatPada; }

@@ -20,7 +20,7 @@ public class Transaksi {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "pengirim_id", nullable = false)
+    @JoinColumn(name = "pengirim_id")
     private User pengirim;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -32,6 +32,10 @@ public class Transaksi {
 
     @Column(length = 255)
     private String catatan;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private JenisTransaksi jenis = JenisTransaksi.TRANSFER;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -49,6 +53,8 @@ public class Transaksi {
     public void setJumlah(BigDecimal jumlah) { this.jumlah = jumlah; }
     public String getCatatan() { return catatan; }
     public void setCatatan(String catatan) { this.catatan = catatan; }
+    public JenisTransaksi getJenis() { return jenis; }
+    public void setJenis(JenisTransaksi jenis) { this.jenis = jenis; }
     public StatusTransaksi getStatus() { return status; }
     public void setStatus(StatusTransaksi status) { this.status = status; }
     public LocalDateTime getDibuatPada() { return dibuatPada; }

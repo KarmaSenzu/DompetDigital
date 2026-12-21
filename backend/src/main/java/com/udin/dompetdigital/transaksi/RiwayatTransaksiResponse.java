@@ -5,16 +5,15 @@ import java.time.LocalDateTime;
 
 /**
  * DTO item riwayat transaksi dari sudut pandang user yang sedang login.
- * Selain detail transfer, menyertakan field "arah" (MASUK / KELUAR) agar UI mobile mudah membedakan
- * uang masuk dan uang keluar.
- * Dibuat oleh: TransaksiService.riwayat() -> dikirim lewat TransaksiController sebagai JSON.
+ * Menyertakan jenis (TRANSFER / TOPUP) dan arah (MASUK / KELUAR) tanpa mengekspos email pihak lain.
  */
 public record RiwayatTransaksiResponse(
         Long id,
+        JenisTransaksi jenis,
         String arah,
-        String emailPengirim,
+        String nomorRekeningPengirim,
         String namaPengirim,
-        String emailPenerima,
+        String nomorRekeningPenerima,
         String namaPenerima,
         BigDecimal jumlah,
         String catatan,
@@ -25,13 +24,16 @@ public record RiwayatTransaksiResponse(
      * Mengonversi Entity Transaksi menjadi RiwayatTransaksiResponse berdasarkan ID user yang sedang login.
      */
     public static RiwayatTransaksiResponse dari(Transaksi transaksi, Long userId) {
-        String arah = transaksi.getPengirim().getId().equals(userId) ? "KELUAR" : "MASUK";
+        boolean adalahPengirim = transaksi.getPengirim() != null
+                && transaksi.getPengirim().getId().equals(userId);
+        String arah = adalahPengirim ? "KELUAR" : "MASUK";
         return new RiwayatTransaksiResponse(
                 transaksi.getId(),
+                transaksi.getJenis(),
                 arah,
-                transaksi.getPengirim().getEmail(),
-                transaksi.getPengirim().getNama(),
-                transaksi.getPenerima().getEmail(),
+                transaksi.getPengirim() != null ? transaksi.getPengirim().getNomorRekening() : null,
+                transaksi.getPengirim() != null ? transaksi.getPengirim().getNama() : null,
+                transaksi.getPenerima().getNomorRekening(),
                 transaksi.getPenerima().getNama(),
                 transaksi.getJumlah(),
                 transaksi.getCatatan(),

@@ -4,15 +4,15 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * DTO balasan API setelah transfer berhasil dilakukan.
- * Fungsi: menampilkan detail ringkas transaksi tanpa membocorkan seluruh object Entity User (terutama password &amp; saldo lawan).
- * Dibuat oleh: TransaksiService.transfer() -> dikirim lewat TransaksiController sebagai JSON 201 Created.
+ * DTO balasan API setelah transaksi (transfer atau top up) berhasil dilakukan.
+ * Memakai nomorRekening dan nama tanpa mengekspos email maupun password/saldo pihak lain.
  */
 public record TransaksiResponse(
         Long id,
-        String emailPengirim,
+        JenisTransaksi jenis,
+        String nomorRekeningPengirim,
         String namaPengirim,
-        String emailPenerima,
+        String nomorRekeningPenerima,
         String namaPenerima,
         BigDecimal jumlah,
         String catatan,
@@ -25,9 +25,10 @@ public record TransaksiResponse(
     public static TransaksiResponse dari(Transaksi transaksi) {
         return new TransaksiResponse(
                 transaksi.getId(),
-                transaksi.getPengirim().getEmail(),
-                transaksi.getPengirim().getNama(),
-                transaksi.getPenerima().getEmail(),
+                transaksi.getJenis(),
+                transaksi.getPengirim() != null ? transaksi.getPengirim().getNomorRekening() : null,
+                transaksi.getPengirim() != null ? transaksi.getPengirim().getNama() : null,
+                transaksi.getPenerima().getNomorRekening(),
                 transaksi.getPenerima().getNama(),
                 transaksi.getJumlah(),
                 transaksi.getCatatan(),

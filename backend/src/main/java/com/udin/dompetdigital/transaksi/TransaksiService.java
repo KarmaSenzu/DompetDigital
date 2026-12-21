@@ -9,6 +9,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,39 +17,37 @@ import java.math.BigDecimal;
 import java.util.Locale;
 
 /**
- * Layer logika bisnis untuk fitur transfer antar akun (di Laravel mirip Action/Service Class + DB::transaction).
- * Memisahkan aturan bisnis dari TransaksiController agar mudah diuji (unit test) dan dipelihara.
- * Dipanggil oleh: TransaksiController -> berkomunikasi dengan UserRepository &amp; TransaksiRepository.
+ * Layer logika bisnis untuk fitur transfer antar rekening, top up simulasi, dan riwayat transaksi
+ * (di Laravel mirip Action/Service Class + DB::transaction).
+ * Dipanggil oleh: TransaksiController -> berkomunikasi dengan UserRepository, TransaksiRepository, &amp; PasswordEncoder.
  */
 @Service
 public class TransaksiService {
 
     private final UserRepository userRepository;
     private final TransaksiRepository transaksiRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public TransaksiService(UserRepository userRepository,
-                            TransaksiRepository transaksiRepository) {
+                            TransaksiRepository transaksiRepository,
+                            PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.transaksiRepository = transaksiRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /**
-     * Memproses transfer saldo secara atomik di dalam satu transaksi database (@Transactional).
-     * Jika terjadi error di tengah jalan, seluruh perubahan saldo dan catatan transaksi otomatis di-rollback.
+     * Memproses transfer saldo antar nomor rekening secara atomik di dalam satu transaksi database (@Transactional).
+     * Wajib memverifikasi PIN transaksi 6-digit (BCrypt) milik pengirim.
      *
      * Perlindungan concurrency: mengunci baris pengirim &amp; penerima di PostgreSQL (SELECT ... FOR UPDATE)
-     * dengan urutan ID terkecil ke terbesar untuk mencegah race condition sekaligus menghindari deadlock
-     * (misal saat user A transfer ke B bersamaan dengan B transfer ke A).
+     * dengan urutan ID terkecil ke terbesar untuk mencegah race condition sekaligus menghindari deadlock.
      */
     @Transactional
     public TransaksiResponse transfer(String emailPengirimAsli, TransferRequest request) {
         String emailPengirim = emailPengirimAsli.trim().toLowerCase(Locale.ROOT);
-        String emailPenerima = request.emailPenerima().trim().toLowerCase(Locale.ROOT);
+        String nomorRekeningPenerima = request.nomorRekeningPenerima().trim();
         BigDecimal jumlah = request.jumlah();
-
-        if (emailPengirim.equals(emailPenerima)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Tidak bisa transfer ke akun sendiri");
-        }
 
         if (jumlah.compareTo(BigDecimal.ZERO) <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Jumlah transfer harus lebih dari 0");
@@ -57,8 +56,12 @@ public class TransaksiService {
         Long pengirimId = userRepository.findIdByEmail(emailPengirim)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Akun pengirim tidak ditemukan"));
 
-        Long penerimaId = userRepository.findIdByEmail(emailPenerima)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Akun penerima tidak ditemukan"));
+        Long penerimaId = userRepository.findIdByNomorRekening(nomorRekeningPenerima)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Nomor rekening penerima tidak ditemukan"));
+
+        if (pengirimId.equals(penerimaId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Tidak bisa transfer ke rekening sendiri");
+        }
 
         // Kunci kedua baris User berurutan dari ID terkecil agar tidak terjadi deadlock antar request paralel
         Long idPertama = Math.min(pengirimId, penerimaId);
@@ -72,6 +75,14 @@ public class TransaksiService {
         User pengirim = pengirimId.equals(idPertama) ? userPertama : userKedua;
         User penerima = penerimaId.equals(idPertama) ? userPertama : userKedua;
 
+        if (!pengirim.sudahAturPin()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Silakan atur PIN transaksi terlebih dahulu");
+        }
+
+        if (!passwordEncoder.matches(request.pin(), pengirim.getPinHash())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "PIN transaksi salah");
+        }
+
         if (pengirim.getSaldo().compareTo(jumlah) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Saldo tidak mencukupi");
         }
@@ -83,6 +94,7 @@ public class TransaksiService {
         userRepository.save(penerima);
 
         Transaksi transaksi = new Transaksi();
+        transaksi.setJenis(JenisTransaksi.TRANSFER);
         transaksi.setPengirim(pengirim);
         transaksi.setPenerima(penerima);
         transaksi.setJumlah(jumlah);
@@ -96,7 +108,37 @@ public class TransaksiService {
     }
 
     /**
-     * Mengambil riwayat transaksi (uang masuk &amp; uang keluar) milik user yang sedang login dengan pagination.
+     * Simulasi Top Up saldo ke rekening user yang sedang login (pengirim = null, jenis = TOPUP).
+     * Di lingkungan produksi nyata, penambahan saldo dipicu webhook payment gateway terverifikasi.
+     */
+    @Transactional
+    public TransaksiResponse topUp(String emailUserAsli, TopUpRequest request) {
+        String email = emailUserAsli.trim().toLowerCase(Locale.ROOT);
+        Long userId = userRepository.findIdByEmail(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
+
+        User penerima = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
+
+        penerima.setSaldo(penerima.getSaldo().add(request.jumlah()));
+        userRepository.save(penerima);
+
+        Transaksi transaksi = new Transaksi();
+        transaksi.setJenis(JenisTransaksi.TOPUP);
+        transaksi.setPengirim(null);
+        transaksi.setPenerima(penerima);
+        transaksi.setJumlah(request.jumlah());
+        transaksi.setCatatan(request.catatan() != null && !request.catatan().isBlank()
+                ? request.catatan().trim()
+                : "Top Up Saldo Simulasi");
+        transaksi.setStatus(StatusTransaksi.BERHASIL);
+
+        Transaksi tersimpan = transaksiRepository.save(transaksi);
+        return TransaksiResponse.dari(tersimpan);
+    }
+
+    /**
+     * Mengambil riwayat transaksi (uang masuk, keluar, dan top up) milik user yang sedang login dengan pagination.
      * Memakai @Transactional(readOnly = true) agar Hibernate tidak melacak perubahan entity (lebih hemat memori &amp; cepat).
      */
     @Transactional(readOnly = true)

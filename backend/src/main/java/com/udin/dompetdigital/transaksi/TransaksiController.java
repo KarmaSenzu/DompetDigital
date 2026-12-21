@@ -29,13 +29,24 @@ public class TransaksiController {
 
     /**
      * Endpoint POST /api/transaksi/transfer.
-     * Alur: ambil email pengirim dari Authentication (diset JwtFilter) -> validasi TransferRequest
+     * Alur: ambil email pengirim dari Authentication (diset JwtFilter) -> validasi TransferRequest (termasuk PIN 6-digit)
      * -> panggil TransaksiService.transfer() -> balas 201 Created dengan TransaksiResponse.
      */
     @PostMapping("/transfer")
     public ResponseEntity<TransaksiResponse> transfer(Authentication authentication,
                                                       @Valid @RequestBody TransferRequest request) {
         TransaksiResponse hasil = transaksiService.transfer(authentication.getName(), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(hasil);
+    }
+
+    /**
+     * Endpoint POST /api/transaksi/topup.
+     * Simulasi isi saldo untuk akun yang sedang login -> balas 201 Created dengan TransaksiResponse.
+     */
+    @PostMapping("/topup")
+    public ResponseEntity<TransaksiResponse> topUp(Authentication authentication,
+                                                   @Valid @RequestBody TopUpRequest request) {
+        TransaksiResponse hasil = transaksiService.topUp(authentication.getName(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(hasil);
     }
 

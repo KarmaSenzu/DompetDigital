@@ -13,17 +13,16 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.math.BigDecimal;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration test end-to-end dengan MockMvc, Spring Security, JwtFilter, dan database H2 in-memory.
- * Menguji alur HTTP asli mulai dari request masuk, validasi DTO, JWT auth, hingga transaksi database.
+ * Menguji alur HTTP asli: Register (nomor rekening otomatis), Atur PIN, Cek Rekening, Top Up, Transfer pakai rekening+PIN, dan Riwayat.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -45,8 +44,7 @@ class DompetDigitalIntegrationTest {
     }
 
     @Test
-    void register_mengabaikanSaldoCurangDanMenolakInputTidakValid() throws Exception {
-        // 1. Input invalid harus ditolak 400 oleh @Valid + GlobalExceptionHandler
+    void register_membuatNomorRekeningUnik_mengabaikanSaldoCurang_danMenolakInputTidakValid() throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -62,8 +60,7 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.errors.email").exists())
                 .andExpect(jsonPath("$.errors.password").exists());
 
-        // 2. Register normal meskipun disusupi "saldo": 9999999, saldo di DB tetap 0.00
-        mockMvc.perform(post("/api/auth/register")
+        MvcResult hasilRegister = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -74,12 +71,17 @@ class DompetDigitalIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.email").value("udin@example.com"));
+                .andExpect(jsonPath("$.email").value("udin@example.com"))
+                .andExpect(jsonPath("$.nomorRekening").exists())
+                .andReturn();
+
+        String nomorRekening = JsonPath.read(hasilRegister.getResponse().getContentAsString(), "$.nomorRekening");
+        assertThat(nomorRekening).matches("^88\\d{8}$");
 
         User tersimpan = userRepository.findByEmail("udin@example.com").orElseThrow();
         assertThat(tersimpan.getSaldo()).isEqualByComparingTo("0.00");
+        assertThat(tersimpan.getNomorRekening()).isEqualTo(nomorRekening);
 
-        // 3. Register ulang email yang sama harus 409 Conflict
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -94,7 +96,6 @@ class DompetDigitalIntegrationTest {
 
     @Test
     void endpointTerproteksi_tanpaTokenDitolak401_denganTokenBerhasil() throws Exception {
-        // Tanpa token harus 401
         mockMvc.perform(get("/api/users/me"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/transaksi"))
@@ -102,58 +103,123 @@ class DompetDigitalIntegrationTest {
 
         String token = daftarDanLogin("Udin", "udin@example.com", "password123");
 
-        // Dengan Bearer token harus 200 dan tidak membocorkan password
         mockMvc.perform(get("/api/users/me")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("udin@example.com"))
-                .andExpect(jsonPath("$.password").doesNotExist());
+                .andExpect(jsonPath("$.nomorRekening").exists())
+                .andExpect(jsonPath("$.sudahAturPin").value(false))
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.pinHash").doesNotExist());
     }
 
     @Test
-    void alurTransferDanRiwayat_berhasilUpdateSaldoDanTampilDiKeduaAkun() throws Exception {
+    void alurTopUpPinCekRekeningTransferDanRiwayat_berhasilEndToEnd() throws Exception {
         String tokenUdin = daftarDanLogin("Udin", "udin@example.com", "password123");
         String tokenBudi = daftarDanLogin("Budi", "budi@example.com", "password123");
 
-        // Isi saldo awal Udin di database test
-        User udin = userRepository.findByEmail("udin@example.com").orElseThrow();
-        udin.setSaldo(new BigDecimal("100000.00"));
-        userRepository.save(udin);
+        String rekeningBudi = userRepository.findByEmail("budi@example.com").orElseThrow().getNomorRekening();
 
-        // Udin transfer 25.000 ke Budi
+        // 1. Cek rekening Budi (harus tampil nama tanpa email/saldo)
+        mockMvc.perform(get("/api/users/cek-rekening")
+                        .param("nomor", rekeningBudi)
+                        .header("Authorization", "Bearer " + tokenUdin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nomorRekening").value(rekeningBudi))
+                .andExpect(jsonPath("$.nama").value("Budi"))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.saldo").doesNotExist());
+
+        // 2. Udin Top Up saldo 100.000
+        mockMvc.perform(post("/api/transaksi/topup")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "jumlah": 100000.00,
+                                  "catatan": "Top up awal"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.jenis").value("TOPUP"))
+                .andExpect(jsonPath("$.jumlah").value(100000.00));
+
+        // 3. Transfer sebelum atur PIN harus ditolak 400
         mockMvc.perform(post("/api/transaksi/transfer")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "emailPenerima": "budi@example.com",
+                                  "nomorRekeningPenerima": "%s",
                                   "jumlah": 25000.00,
-                                  "catatan": "Makan siang"
+                                  "pin": "123456"
+                                }
+                                """.formatted(rekeningBudi)))
+                .andExpect(status().isBadRequest());
+
+        // 4. Udin atur PIN 6-digit
+        mockMvc.perform(put("/api/users/pin")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "pin": "123456"
                                 }
                                 """))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("BERHASIL"))
-                .andExpect(jsonPath("$.jumlah").value(25000.00));
+                .andExpect(status().isOk());
 
-        // Cek saldo terbaru kedua akun
+        // 5. Transfer dengan PIN salah harus 401
+        mockMvc.perform(post("/api/transaksi/transfer")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nomorRekeningPenerima": "%s",
+                                  "jumlah": 25000.00,
+                                  "pin": "654321"
+                                }
+                                """.formatted(rekeningBudi)))
+                .andExpect(status().isUnauthorized());
+
+        // 6. Transfer dengan PIN benar berhasil 201 dan tidak membocorkan email
+        mockMvc.perform(post("/api/transaksi/transfer")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nomorRekeningPenerima": "%s",
+                                  "jumlah": 25000.00,
+                                  "catatan": "Makan siang",
+                                  "pin": "123456"
+                                }
+                                """.formatted(rekeningBudi)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.jenis").value("TRANSFER"))
+                .andExpect(jsonPath("$.status").value("BERHASIL"))
+                .andExpect(jsonPath("$.nomorRekeningPenerima").value(rekeningBudi))
+                .andExpect(jsonPath("$.emailPenerima").doesNotExist());
+
         assertThat(userRepository.findByEmail("udin@example.com").orElseThrow().getSaldo())
                 .isEqualByComparingTo("75000.00");
         assertThat(userRepository.findByEmail("budi@example.com").orElseThrow().getSaldo())
                 .isEqualByComparingTo("25000.00");
 
-        // Riwayat versi Udin harus KELUAR, versi Budi harus MASUK
+        // 7. Riwayat Udin ada 2 (TRANSFER KELUAR dan TOPUP MASUK), riwayat Budi ada 1 (TRANSFER MASUK)
         mockMvc.perform(get("/api/transaksi")
                         .header("Authorization", "Bearer " + tokenUdin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalData").value(1))
+                .andExpect(jsonPath("$.totalData").value(2))
                 .andExpect(jsonPath("$.data[0].arah").value("KELUAR"))
-                .andExpect(jsonPath("$.data[0].catatan").value("Makan siang"));
+                .andExpect(jsonPath("$.data[0].jenis").value("TRANSFER"))
+                .andExpect(jsonPath("$.data[1].arah").value("MASUK"))
+                .andExpect(jsonPath("$.data[1].jenis").value("TOPUP"));
 
         mockMvc.perform(get("/api/transaksi")
                         .header("Authorization", "Bearer " + tokenBudi))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalData").value(1))
-                .andExpect(jsonPath("$.data[0].arah").value("MASUK"));
+                .andExpect(jsonPath("$.data[0].arah").value("MASUK"))
+                .andExpect(jsonPath("$.data[0].emailPengirim").doesNotExist());
     }
 
     private String daftarDanLogin(String nama, String email, String password) throws Exception {

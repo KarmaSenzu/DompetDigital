@@ -16,8 +16,8 @@ Seluruh package utama (`config/`, `auth/`, `user/`, `transaksi/`, `common/`) sud
 com.udin.dompetdigital/
 ├── config/       # SecurityConfig, JwtFilter, JwtService
 ├── auth/         # AuthController, RegisterRequest, LoginRequest
-├── user/         # User, UserRepository, UserController, UserResponse
-├── transaksi/    # Transaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TransaksiResponse, RiwayatTransaksiResponse
+├── user/         # User, UserRepository, UserController, UserResponse, CekRekeningResponse, AturPinRequest
+├── transaksi/    # Transaksi, JenisTransaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TopUpRequest, TransaksiResponse, RiwayatTransaksiResponse
 └── common/       # ApiException, ApiError, HalamanResponse, GlobalExceptionHandler (@RestControllerAdvice)
 ```
 

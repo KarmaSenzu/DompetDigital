@@ -2,23 +2,22 @@ package com.udin.dompetdigital.transaksi;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
 /**
  * DTO untuk menampung JSON body saat POST /api/transaksi/transfer.
- * Fungsi: memvalidasi email penerima, nominal transfer (BigDecimal, wajib > 0 dan maksimal 2 angka di belakang koma),
- * serta catatan opsional sebelum diproses oleh TransaksiService.
- * Dikirim dari: Postman/Android -> diterima TransaksiController.transfer() -> diproses TransaksiService.
+ * Identitas tujuan memakai nomor rekening (bukan email demi menjaga privasi pengguna),
+ * dan wajib menyertakan PIN transaksi 6-digit untuk otorisasi transfer.
  */
 public record TransferRequest(
-        @NotBlank(message = "Email penerima wajib diisi")
-        @Email(message = "Format email penerima tidak valid")
-        String emailPenerima,
+        @NotBlank(message = "Nomor rekening penerima wajib diisi")
+        @Pattern(regexp = "\\d{10,20}", message = "Nomor rekening penerima harus 10 sampai 20 digit angka")
+        String nomorRekeningPenerima,
 
         @NotNull(message = "Jumlah transfer wajib diisi")
         @DecimalMin(value = "0.01", message = "Jumlah transfer harus lebih dari 0")
@@ -26,5 +25,9 @@ public record TransferRequest(
         BigDecimal jumlah,
 
         @Size(max = 255, message = "Catatan maksimal 255 karakter")
-        String catatan
+        String catatan,
+
+        @NotBlank(message = "PIN transaksi wajib diisi")
+        @Pattern(regexp = "\\d{6}", message = "PIN transaksi harus 6 digit angka")
+        String pin
 ) {}

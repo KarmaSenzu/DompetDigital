@@ -36,6 +36,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<Long> findIdByEmail(@Param("email") String email);
 
     /**
+     * Mengecek apakah nomor rekening sudah dipakai oleh akun lain saat generate rekening baru.
+     */
+    boolean existsByNomorRekening(String nomorRekening);
+
+    /**
+     * Mencari User berdasarkan nomor rekening (dipakai untuk pratinjau nama pemilik rekening di endpoint cek-rekening).
+     */
+    Optional<User> findByNomorRekening(String nomorRekening);
+
+    /**
+     * Mengambil hanya ID user berdasarkan nomor rekening untuk urutan locking yang deterministik saat transfer.
+     */
+    @Query("SELECT u.id FROM User u WHERE u.nomorRekening = :nomorRekening")
+    Optional<Long> findIdByNomorRekening(@Param("nomorRekening") String nomorRekening);
+
+    /**
      * Mengambil User sekaligus mengunci barisnya di PostgreSQL (SELECT ... FOR UPDATE) selama transaksi berjalan.
      * Dipakai oleh: TransaksiService.transfer() untuk mencegah race condition / double spending.
      */

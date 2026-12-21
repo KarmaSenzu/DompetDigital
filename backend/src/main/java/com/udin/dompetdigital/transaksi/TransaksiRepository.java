@@ -14,13 +14,13 @@ public interface TransaksiRepository extends JpaRepository<Transaksi, Long> {
 
     /**
      * Mengambil riwayat transaksi milik user tertentu (baik sebagai pengirim maupun penerima) dengan pagination.
-     * JOIN FETCH memuat relasi pengirim &amp; penerima sekaligus dalam 1 query untuk menghindari masalah N+1 query.
+     * Memakai LEFT JOIN FETCH untuk pengirim karena transaksi TOPUP tidak memiliki pengirim (pengirim_id = NULL).
      * countQuery dipisah agar Hibernate menghitung total baris tanpa ikut melakukan JOIN FETCH.
      */
     @Query(
-            value = "SELECT t FROM Transaksi t JOIN FETCH t.pengirim JOIN FETCH t.penerima "
-                    + "WHERE t.pengirim.id = :userId OR t.penerima.id = :userId",
-            countQuery = "SELECT COUNT(t) FROM Transaksi t WHERE t.pengirim.id = :userId OR t.penerima.id = :userId"
+            value = "SELECT t FROM Transaksi t LEFT JOIN FETCH t.pengirim JOIN FETCH t.penerima "
+                    + "WHERE t.penerima.id = :userId OR (t.pengirim IS NOT NULL AND t.pengirim.id = :userId)",
+            countQuery = "SELECT COUNT(t) FROM Transaksi t WHERE t.penerima.id = :userId OR (t.pengirim IS NOT NULL AND t.pengirim.id = :userId)"
     )
     Page<Transaksi> findRiwayatByUserId(@Param("userId") Long userId, Pageable pageable);
 }

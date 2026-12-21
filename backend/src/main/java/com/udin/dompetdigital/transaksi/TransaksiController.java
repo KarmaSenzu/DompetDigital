@@ -40,17 +40,6 @@ public class TransaksiController {
     }
 
     /**
-     * Endpoint POST /api/transaksi/topup.
-     * Simulasi isi saldo untuk akun yang sedang login -> balas 201 Created dengan TransaksiResponse.
-     */
-    @PostMapping("/topup")
-    public ResponseEntity<TransaksiResponse> topUp(Authentication authentication,
-                                                   @Valid @RequestBody TopUpRequest request) {
-        TransaksiResponse hasil = transaksiService.topUp(authentication.getName(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(hasil);
-    }
-
-    /**
      * Endpoint GET /api/transaksi?page=0&amp;size=10.
      * Mengembalikan daftar riwayat transaksi milik user yang login (urut terbaru) beserta metadata pagination.
      */

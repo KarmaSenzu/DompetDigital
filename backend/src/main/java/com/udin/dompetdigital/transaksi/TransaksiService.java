@@ -17,8 +17,10 @@ import java.math.BigDecimal;
 import java.util.Locale;
 
 /**
- * Layer logika bisnis untuk fitur transfer antar rekening, top up simulasi, dan riwayat transaksi
+ * Layer logika bisnis untuk fitur transfer antar rekening dan riwayat transaksi
  * (di Laravel mirip Action/Service Class + DB::transaction).
+ * Catatan keamanan: Top Up saldo tidak lagi dilakukan di sini, melainkan khusus melalui
+ * PembayaranTopUpService (Midtrans Payment Gateway + verifikasi webhook SHA-512).
  * Dipanggil oleh: TransaksiController -> berkomunikasi dengan UserRepository, TransaksiRepository, &amp; PasswordEncoder.
  */
 @Service
@@ -101,36 +103,6 @@ public class TransaksiService {
         transaksi.setCatatan(request.catatan() != null && !request.catatan().isBlank()
                 ? request.catatan().trim()
                 : null);
-        transaksi.setStatus(StatusTransaksi.BERHASIL);
-
-        Transaksi tersimpan = transaksiRepository.save(transaksi);
-        return TransaksiResponse.dari(tersimpan);
-    }
-
-    /**
-     * Simulasi Top Up saldo ke rekening user yang sedang login (pengirim = null, jenis = TOPUP).
-     * Di lingkungan produksi nyata, penambahan saldo dipicu webhook payment gateway terverifikasi.
-     */
-    @Transactional
-    public TransaksiResponse topUp(String emailUserAsli, TopUpRequest request) {
-        String email = emailUserAsli.trim().toLowerCase(Locale.ROOT);
-        Long userId = userRepository.findIdByEmail(email)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
-
-        User penerima = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
-
-        penerima.setSaldo(penerima.getSaldo().add(request.jumlah()));
-        userRepository.save(penerima);
-
-        Transaksi transaksi = new Transaksi();
-        transaksi.setJenis(JenisTransaksi.TOPUP);
-        transaksi.setPengirim(null);
-        transaksi.setPenerima(penerima);
-        transaksi.setJumlah(request.jumlah());
-        transaksi.setCatatan(request.catatan() != null && !request.catatan().isBlank()
-                ? request.catatan().trim()
-                : "Top Up Saldo Simulasi");
         transaksi.setStatus(StatusTransaksi.BERHASIL);
 
         Transaksi tersimpan = transaksiRepository.save(transaksi);

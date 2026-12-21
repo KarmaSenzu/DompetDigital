@@ -41,6 +41,9 @@ public class Transaksi {
     @Column(nullable = false, length = 20)
     private StatusTransaksi status;
 
+    @Column(name = "referensi_order_id", unique = true, length = 64)
+    private String referensiOrderId;
+
     @Column(nullable = false)
     private LocalDateTime dibuatPada = LocalDateTime.now();
 
@@ -57,5 +60,7 @@ public class Transaksi {
     public void setJenis(JenisTransaksi jenis) { this.jenis = jenis; }
     public StatusTransaksi getStatus() { return status; }
     public void setStatus(StatusTransaksi status) { this.status = status; }
+    public String getReferensiOrderId() { return referensiOrderId; }
+    public void setReferensiOrderId(String referensiOrderId) { this.referensiOrderId = referensiOrderId; }
     public LocalDateTime getDibuatPada() { return dibuatPada; }
 }

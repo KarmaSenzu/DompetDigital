@@ -1,6 +1,6 @@
 # Kontrak REST API — Dompet Digital
 
-Dokumen ini adalah pegangan resmi antara **Backend (`backend/`)** dan **Frontend Mobile (`mobile/`)** agar pengembangan Android Kotlin bisa berjalan paralel tanpa harus membaca source code Java.
+Dokumen ini adalah pegangan resmi antara **Backend (`backend/`)** dan **Frontend Mobile (`mobile/`)** agar pengembangan Android Kotlin tetap sinkron 100% dengan backend.
 
 ---
 
@@ -9,20 +9,20 @@ Dokumen ini adalah pegangan resmi antara **Backend (`backend/`)** dan **Frontend
 | Lingkungan | Base URL | Catatan |
 |---|---|---|
 | Android Emulator | `http://10.0.2.2:8080` | `10.0.2.2` mengarah ke `localhost` komputer host |
-| HP Fisik (Wi-Fi sama) | `http://<IP_LOKAL_KOMPUTER>:8080` | Pastikan firewall macOS/Linux tidak memblokir port `8080` |
+| HP Fisik (Wi-Fi sama) | `http://<IP_LOKAL_KOMPUTER>:8080` | Set juga `APP_BASE_URL` di `.env` agar link email bisa diklik dari HP |
 | Produksi / Server | `https://<domain-server>` | Wajib HTTPS di produksi |
 
 ---
 
 ## 2. Autentikasi (JWT Bearer)
 
-- Endpoint di bawah `/api/auth/**` bersifat **publik** (tanpa token).
+- Endpoint di bawah `/api/auth/**` dan halaman web `/verifikasi/**` bersifat **publik** (tanpa JWT).
 - Seluruh endpoint lain **wajib** mengirim header:
   ```http
   Authorization: Bearer <token>
   ```
 - Token berlaku selama **1 jam** (`3600000` ms) dan menyimpan identitas `email` (`sub`).
-- Simpan token secara aman di Android (**Android Keystore / EncryptedSharedPreferences / DataStore terenkripsi**), jangan di `SharedPreferences` biasa atau log (`Logcat`).
+- Simpan token di Android dengan **EncryptedSharedPreferences (Android Keystore)**.
 
 ---
 
@@ -38,25 +38,22 @@ Seluruh error yang ditangani Controller / `GlobalExceptionHandler` memiliki bent
     "email": "Format email tidak valid",
     "password": "Password minimal 8 karakter dan maksimal 72 karakter"
   },
-  "waktu": "2026-12-19T12:30:00.123456"
+  "waktu": "2026-12-21T12:30:00.123456"
 }
 ```
 
-- `errors` berupa object key-value (`Map<String, String>`) berisi rincian per field saat validasi `@Valid` gagal (`400`), dan berupa object kosong `{}` untuk error bisnis/autentikasi lainnya.
-- **Catatan Penting untuk Retrofit/Ktor di Android (HTTP `401`):**
-  - Jika `POST /api/auth/login` salah email/password → status `401` dengan body JSON `ApiError`.
-  - Jika token **tidak dikirim, salah, atau kedaluwarsa** pada endpoint terproteksi → `SecurityConfig` membalas status **`401 Unauthorized` dengan body kosong**. Pastikan client HTTP Android memeriksa `response.code == 401` **sebelum** mencoba parse body JSON `ApiError`, lalu arahkan user kembali ke layar Login.
+- **Catatan Android (HTTP `401`):**
+  - Endpoint terproteksi yang ditolak oleh `JwtFilter`/`SecurityConfig` membalas **`401 Unauthorized` dengan body kosong**. Periksa `response.code() == 401` sebelum mencoba parse body JSON `ApiError`.
 
 ---
 
 ## 4. Daftar Endpoint
 
-### A. Autentikasi (`/api/auth`)
+### A. Autentikasi & Pemulihan Akun (`/api/auth` & `/verifikasi`)
 
 #### 1) Register Akun Baru
-- **Method & Path:** `POST /api/auth/register`
-- **Auth:** Tidak perlu
-- **Request Body (`application/json`):**
+- **Method & Path:** `POST /api/auth/register` (Publik)
+- **Request Body:**
   ```json
   {
     "nama": "Udin",
@@ -64,131 +61,151 @@ Seluruh error yang ditangani Controller / `GlobalExceptionHandler` memiliki bent
     "password": "password123"
   }
   ```
-- **Aturan Validasi:**
-  - `nama`: wajib, tidak boleh hanya spasi, maksimal 100 karakter.
-  - `email`: wajib, format email valid (otomatis di-trim & lowercase di server).
-  - `password`: wajib, minimal 8 karakter, maksimal 72 karakter.
-  - *Catatan:* Field selain `nama`, `email`, `password` (misal `saldo`) diabaikan server; saldo awal selalu `0.00`.
 - **Response Sukses (`201 Created`):**
   ```json
   {
     "id": 1,
-    "email": "udin@example.com"
+    "email": "udin@example.com",
+    "nomorRekening": "8849271501"
   }
   ```
-- **Kemungkinan Error:**
-  - `400 Bad Request` — validasi input gagal (`errors` terisi) atau JSON rusak.
-  - `409 Conflict` — `{"status": 409, "pesan": "Email sudah terdaftar", ...}`.
-
----
+- **Error:** `400 Bad Request` (validasi), `409 Conflict` (email sudah terdaftar).
 
 #### 2) Login
-- **Method & Path:** `POST /api/auth/login`
-- **Auth:** Tidak perlu
-- **Request Body (`application/json`):**
-  ```json
-  {
-    "email": "udin@example.com",
-    "password": "password123"
-  }
-  ```
-- **Aturan Validasi:**
-  - `email`: wajib, format email valid.
-  - `password`: wajib tidak kosong.
-- **Response Sukses (`200 OK`):**
-  ```json
-  {
-    "token": "eyJhbGciOiJIUzI1NiJ9..."
-  }
-  ```
-- **Kemungkinan Error:**
-  - `400 Bad Request` — input kosong/format email salah.
-  - `401 Unauthorized` — `{"status": 401, "pesan": "Email atau password salah", ...}`.
+- **Method & Path:** `POST /api/auth/login` (Publik)
+- **Request Body:** `{"email": "udin@example.com", "password": "password123"}`
+- **Response Sukses (`200 OK`):** `{"token": "eyJhbGciOiJIUzI1NiJ9..."}`
+- **Error:** `400 Bad Request`, `401 Unauthorized`.
+
+#### 3) Lupa Password (Minta Link Reset via Email)
+- **Method & Path:** `POST /api/auth/lupa-password` (Publik)
+- **Request Body:** `{"email": "udin@example.com"}`
+- **Response (`200 OK`):** `{"pesan": "Jika email terdaftar, link verifikasi reset password telah dikirim ke email tersebut"}`
+- **Catatan:** Email berisi link ke `GET /verifikasi/reset-password?token=...` (berlaku 15 menit, sekali pakai).
+
+#### 4) Reset Password via Token Email (JSON API)
+- **Method & Path:** `POST /api/auth/reset-password` (Publik)
+- **Request Body:** `{"token": "<token_dari_link_email>", "passwordBaru": "passwordBaru123"}`
+- **Response (`200 OK`):** `{"pesan": "Password berhasil diubah"}`
+- *(Halaman web browser tersedia di `GET/POST /verifikasi/reset-password?token=...`.)*
+
+#### 5) Ganti PIN via Token Email (JSON API)
+- **Method & Path:** `POST /api/auth/ganti-pin` (Publik)
+- **Request Body:** `{"token": "<token_dari_link_email>", "pinBaru": "654321"}`
+- **Response (`200 OK`):** `{"pesan": "PIN transaksi berhasil diubah"}`
+- *(Halaman web browser tersedia di `GET/POST /verifikasi/ganti-pin?token=...`.)*
 
 ---
 
-### B. Profil & Saldo (`/api/users`)
+### B. Akun, Nomor Rekening & PIN (`/api/users`)
 
-#### 3) Profil & Saldo Saya
-- **Method & Path:** `GET /api/users/me`
-- **Auth:** Wajib `Authorization: Bearer <token>`
+#### 6) Profil & Saldo Saya
+- **Method & Path:** `GET /api/users/me` (Bearer token)
 - **Response Sukses (`200 OK`):**
   ```json
   {
     "id": 1,
     "nama": "Udin",
     "email": "udin@example.com",
+    "nomorRekening": "8849271501",
+    "sudahAturPin": false,
     "saldo": 100000.00,
     "dibuatPada": "2026-12-18T04:40:12.345678"
   }
   ```
-- **Catatan Android:** Tipe `saldo` mewakili nilai uang desimal 2 angka di belakang koma (`BigDecimal` di backend); gunakan `BigDecimal` di Kotlin (jangan `Double`/`Float`) untuk tampilan/perhitungan agar presisi.
-- **Kemungkinan Error:**
-  - `401 Unauthorized` — token tidak ada/tidak valid/expired (body kosong) atau user tidak ditemukan (`ApiError`).
+
+#### 7) Cek Pemilik Nomor Rekening Tujuan
+- **Method & Path:** `GET /api/users/cek-rekening?nomor=8829384702` (Bearer token)
+- **Response Sukses (`200 OK`):**
+  ```json
+  {
+    "nomorRekening": "8829384702",
+    "nama": "Budi"
+  }
+  ```
+- **Privasi:** Tidak mengembalikan `email` ataupun `saldo` penerima.
+- **Error:** `400 Bad Request` (format rekening salah atau rekening milik sendiri), `404 Not Found`.
+
+#### 8) Atur PIN Pertama Kali
+- **Method & Path:** `PUT /api/users/pin` (Bearer token)
+- **Request Body:** `{"pin": "123456"}` (tepat 6 digit angka)
+- **Response Sukses (`200 OK`):** `{"pesan": "PIN transaksi pertama kali berhasil diatur"}`
+- **Error:** `403 Forbidden` jika PIN sudah pernah diatur sebelumnya (penggantian selanjutnya wajib lewat email).
+
+#### 9) Minta Link Ganti PIN ke Email
+- **Method & Path:** `POST /api/users/minta-ganti-pin` (Bearer token)
+- **Response Sukses (`200 OK`):** `{"pesan": "Link verifikasi ganti PIN telah dikirim ke email Anda"}`
+- **Error:** `400 Bad Request` jika user belum mengatur PIN pertama kali.
+
+#### 10) Minta Link Ganti Password ke Email
+- **Method & Path:** `POST /api/users/minta-ganti-password` (Bearer token)
+- **Response Sukses (`200 OK`):** `{"pesan": "Link verifikasi ganti password telah dikirim ke email Anda"}`
 
 ---
 
-### C. Transaksi & Riwayat (`/api/transaksi`)
+### C. Transaksi, Top Up & Riwayat (`/api/transaksi`)
 
-#### 4) Transfer Antar Akun
-- **Method & Path:** `POST /api/transaksi/transfer`
-- **Auth:** Wajib `Authorization: Bearer <token>`
-- **Request Body (`application/json`):**
+#### 11) Transfer Antar Rekening (Wajib PIN 6-Digit)
+- **Method & Path:** `POST /api/transaksi/transfer` (Bearer token)
+- **Request Body:**
   ```json
   {
-    "emailPenerima": "budi@example.com",
+    "nomorRekeningPenerima": "8829384702",
     "jumlah": 25000.00,
-    "catatan": "Bayar makan siang"
+    "catatan": "Bayar makan siang",
+    "pin": "123456"
   }
   ```
-- **Aturan Validasi & Bisnis:**
-  - `emailPenerima`: wajib, format email valid. Tidak boleh sama dengan email pengirim.
-  - `jumlah`: wajib, minimal `0.01`, maksimal 17 digit bulat & 2 angka desimal.
-  - `catatan`: opsional (boleh `null` atau tidak dikirim), maksimal 255 karakter.
 - **Response Sukses (`201 Created`):**
   ```json
   {
     "id": 10,
-    "emailPengirim": "udin@example.com",
+    "jenis": "TRANSFER",
+    "nomorRekeningPengirim": "8849271501",
     "namaPengirim": "Udin",
-    "emailPenerima": "budi@example.com",
+    "nomorRekeningPenerima": "8829384702",
     "namaPenerima": "Budi",
     "jumlah": 25000.00,
     "catatan": "Bayar makan siang",
     "status": "BERHASIL",
-    "dibuatPada": "2026-12-18T09:20:00.123456"
+    "dibuatPada": "2026-12-21T12:20:00.123456"
   }
   ```
 - **Kemungkinan Error:**
-  - `400 Bad Request` — validasi field gagal, transfer ke akun sendiri, jumlah `<= 0`, atau `"Saldo tidak mencukupi"`.
-  - `401 Unauthorized` — token tidak ada/tidak valid/expired.
-  - `404 Not Found` — `"Akun penerima tidak ditemukan"`.
+  - `400 Bad Request` — validasi gagal, belum atur PIN, transfer ke rekening sendiri, jumlah `<= 0`, atau `"Saldo tidak mencukupi"`.
+  - `401 Unauthorized` — token tidak valid atau `"PIN transaksi salah"`.
+  - `404 Not Found` — `"Nomor rekening penerima tidak ditemukan"`.
 
----
+#### 12) Simulasi Top Up Saldo
+- **Method & Path:** `POST /api/transaksi/topup` (Bearer token)
+- **Request Body:**
+  ```json
+  {
+    "jumlah": 100000.00,
+    "catatan": "Isi saldo"
+  }
+  ```
+- **Aturan:** `jumlah` wajib antara `10000.00` s.d. `10000000.00`.
+- **Response Sukses (`201 Created`):** `TransaksiResponse` dengan `jenis: "TOPUP"`, `nomorRekeningPengirim: null`, `namaPengirim: null`.
 
-#### 5) Riwayat Transaksi (Pagination)
-- **Method & Path:** `GET /api/transaksi`
-- **Auth:** Wajib `Authorization: Bearer <token>`
-- **Query Parameter:**
-  - `page` (opsional, default `0`, minimal `0`) — nomor halaman berbasis 0.
-  - `size` (opsional, default `10`, rentang `1` s.d. `50`) — jumlah item per halaman.
-  - Contoh: `GET /api/transaksi?page=0&size=10`
-- **Urutan Data:** Terbaru lebih dulu (`dibuatPada DESC, id DESC`).
+#### 13) Riwayat Transaksi (Pagination)
+- **Method & Path:** `GET /api/transaksi?page=0&size=10` (Bearer token)
 - **Response Sukses (`200 OK`):**
   ```json
   {
     "data": [
       {
         "id": 10,
+        "jenis": "TRANSFER",
         "arah": "KELUAR",
-        "emailPengirim": "udin@example.com",
+        "nomorRekeningPengirim": "8849271501",
         "namaPengirim": "Udin",
-        "emailPenerima": "budi@example.com",
+        "nomorRekeningPenerima": "8829384702",
         "namaPenerima": "Budi",
         "jumlah": 25000.00,
         "catatan": "Bayar makan siang",
         "status": "BERHASIL",
-        "dibuatPada": "2026-12-18T09:20:00.123456"
+        "dibuatPada": "2026-12-21T12:20:00.123456"
       }
     ],
     "halaman": 0,
@@ -198,9 +215,4 @@ Seluruh error yang ditangani Controller / `GlobalExceptionHandler` memiliki bent
     "adaBerikutnya": false
   }
   ```
-- **Catatan UI Mobile:**
-  - `arah` bernilai `"KELUAR"` (jika user login = pengirim) atau `"MASUK"` (jika user login = penerima).
-  - Gunakan `adaBerikutnya` untuk menentukan apakah tombol/scroll *Load More* masih perlu mengambil `page + 1`.
-- **Kemungkinan Error:**
-  - `400 Bad Request` — `page < 0`, `size < 1`, `size > 50`, atau format parameter bukan angka (misal `?page=abc`).
-  - `401 Unauthorized` — token tidak ada/tidak valid/expired.
+- **Catatan UI Mobile:** Untuk `jenis == "TOPUP"`, `arah` bernilai `"MASUK"`, `nomorRekeningPengirim` & `namaPengirim` bernilai `null`.

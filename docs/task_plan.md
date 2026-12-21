@@ -25,5 +25,6 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] `Dockerfile` & `docker-compose.yml` + migrasi Flyway
 - [x] Inisialisasi frontend `mobile/` (Kotlin Android Jetpack Compose + Retrofit + Keystore)
 - [x] Backend Phase 2: Nomor Rekening unik, PIN Transaksi 6-digit (BCrypt), Cek Rekening, & Simulasi Top Up (`V2`)
-- [ ] Update `docs/api-contract.md` untuk Phase 2
-- [ ] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, & Layar Top Up
+- [x] Backend Verifikasi Email: Link ganti password & ganti PIN via Gmail SMTP + tabel `token_verifikasi` (`V3`)
+- [x] Update `docs/api-contract.md` untuk Phase 2 + Verifikasi Email
+- [ ] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Top Up, & Menu Ganti Password/PIN via Email

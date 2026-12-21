@@ -4,6 +4,10 @@ import com.udin.dompetdigital.common.ApiError;
 import com.udin.dompetdigital.config.JwtService;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
+import com.udin.dompetdigital.verifikasi.GantiPinVerifikasiRequest;
+import com.udin.dompetdigital.verifikasi.LupaPasswordRequest;
+import com.udin.dompetdigital.verifikasi.ResetPasswordRequest;
+import com.udin.dompetdigital.verifikasi.VerifikasiService;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -32,13 +36,16 @@ public class AuthController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final VerifikasiService verifikasiService;
 
     public AuthController(UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
-                          JwtService jwtService) {
+                          JwtService jwtService,
+                          VerifikasiService verifikasiService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.verifikasiService = verifikasiService;
     }
 
     /**
@@ -96,6 +103,39 @@ public class AuthController {
 
         String token = jwtService.buatToken(email);
         return ResponseEntity.ok(Map.of("token", token));
+    }
+
+    /**
+     * Endpoint POST /api/auth/lupa-password (publik, tanpa login).
+     * Mengirim link reset password ke email jika akun terdaftar.
+     * Sengaja selalu membalas 200 OK dengan pesan generik agar penyerang tidak bisa menebak email yang terdaftar.
+     */
+    @PostMapping("/lupa-password")
+    public ResponseEntity<Map<String, String>> lupaPassword(@Valid @RequestBody LupaPasswordRequest request) {
+        verifikasiService.mintaResetPassword(request.email());
+        return ResponseEntity.ok(Map.of(
+                "pesan", "Jika email terdaftar, link verifikasi reset password telah dikirim ke email tersebut"
+        ));
+    }
+
+    /**
+     * Endpoint POST /api/auth/reset-password (publik, memakai token dari link email).
+     * Alternatif JSON untuk Postman/Android selain halaman web /verifikasi/reset-password.
+     */
+    @PostMapping("/reset-password")
+    public ResponseEntity<Map<String, String>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        verifikasiService.resetPassword(request.token(), request.passwordBaru());
+        return ResponseEntity.ok(Map.of("pesan", "Password berhasil diubah"));
+    }
+
+    /**
+     * Endpoint POST /api/auth/ganti-pin (publik, memakai token dari link email).
+     * Alternatif JSON untuk Postman/Android selain halaman web /verifikasi/ganti-pin.
+     */
+    @PostMapping("/ganti-pin")
+    public ResponseEntity<Map<String, String>> gantiPin(@Valid @RequestBody GantiPinVerifikasiRequest request) {
+        verifikasiService.gantiPin(request.token(), request.pinBaru());
+        return ResponseEntity.ok(Map.of("pesan", "PIN transaksi berhasil diubah"));
     }
 
     /**

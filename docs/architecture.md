@@ -10,7 +10,7 @@ Dokumen ini menjadi pegangan struktur kode agar seluruh kontributor dan AI assis
 
 ## 2. Target Struktur Package Backend (`backend/src/main/java/com/udin/dompetdigital/`)
 
-Seluruh package utama (`config/`, `auth/`, `user/`, `transaksi/`, `common/`) sudah diterapkan:
+Seluruh package utama (`config/`, `auth/`, `user/`, `transaksi/`, `verifikasi/`, `common/`) sudah diterapkan:
 
 ```text
 com.udin.dompetdigital/
@@ -18,6 +18,7 @@ com.udin.dompetdigital/
 ├── auth/         # AuthController, RegisterRequest, LoginRequest
 ├── user/         # User, UserRepository, UserController, UserResponse, CekRekeningResponse, AturPinRequest
 ├── transaksi/    # Transaksi, JenisTransaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TopUpRequest, TransaksiResponse, RiwayatTransaksiResponse
+├── verifikasi/   # TokenVerifikasi, JenisTokenVerifikasi, TokenVerifikasiRepository, EmailService, VerifikasiService, VerifikasiWebController, DTO verifikasi
 └── common/       # ApiException, ApiError, HalamanResponse, GlobalExceptionHandler (@RestControllerAdvice)
 ```
 

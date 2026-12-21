@@ -2,12 +2,14 @@ package com.udin.dompetdigital.user;
 
 import com.udin.dompetdigital.common.ApiError;
 import com.udin.dompetdigital.common.ApiException;
+import com.udin.dompetdigital.verifikasi.VerifikasiService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,17 +28,19 @@ public class UserController {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final VerifikasiService verifikasiService;
 
-    public UserController(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserController(UserRepository userRepository,
+                          PasswordEncoder passwordEncoder,
+                          VerifikasiService verifikasiService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.verifikasiService = verifikasiService;
     }
 
     /**
      * Endpoint GET /api/users/me (mirip auth()->user() di Laravel).
-     * Parameter Authentication otomatis diisi Spring dari SecurityContext yang sebelumnya diset JwtFilter.
-     * Alur: ambil email dari token -> cari User via UserRepository -> bungkus dengan UserResponse
-     * (beserta nomorRekening &amp; sudahAturPin, tanpa password/pinHash) -> kirim JSON 200 OK.
+     * Mengembalikan profil user yang sedang login (termasuk nomorRekening &amp; sudahAturPin, tanpa password/pinHash).
      */
     @GetMapping("/me")
     public ResponseEntity<?> profilSaya(Authentication authentication) {
@@ -74,8 +78,8 @@ public class UserController {
 
     /**
      * Endpoint PUT /api/users/pin.
-     * Mengatur PIN transaksi 6-digit pertama kali atau mengubah PIN lama.
-     * PIN selalu di-hash memakai BCrypt sebelum disimpan ke kolom pin_hash.
+     * Hanya untuk mengatur PIN transaksi 6-digit PERTAMA KALI.
+     * Jika PIN sudah pernah diatur, permintaan ini ditolak 403 agar penggantian PIN wajib lewat verifikasi email.
      */
     @PutMapping("/pin")
     public ResponseEntity<Map<String, String>> aturPin(Authentication authentication,
@@ -84,13 +88,32 @@ public class UserController {
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User tidak ditemukan"));
 
         if (user.sudahAturPin()) {
-            if (request.pinLama() == null || !passwordEncoder.matches(request.pinLama(), user.getPinHash())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "PIN lama wajib diisi dan harus sesuai");
-            }
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "PIN sudah diatur. Untuk mengganti PIN, silakan verifikasi melalui email.");
         }
 
         user.setPinHash(passwordEncoder.encode(request.pin()));
         userRepository.save(user);
-        return ResponseEntity.ok(Map.of("pesan", "PIN transaksi berhasil disimpan"));
+        return ResponseEntity.ok(Map.of("pesan", "PIN transaksi pertama kali berhasil diatur"));
+    }
+
+    /**
+     * Endpoint POST /api/users/minta-ganti-pin.
+     * Mengirim link verifikasi ke email user yang sedang login untuk mengganti PIN.
+     */
+    @PostMapping("/minta-ganti-pin")
+    public ResponseEntity<Map<String, String>> mintaGantiPin(Authentication authentication) {
+        verifikasiService.mintaGantiPin(authentication.getName());
+        return ResponseEntity.ok(Map.of("pesan", "Link verifikasi ganti PIN telah dikirim ke email Anda"));
+    }
+
+    /**
+     * Endpoint POST /api/users/minta-ganti-password.
+     * Mengirim link verifikasi ke email user yang sedang login untuk mengganti password.
+     */
+    @PostMapping("/minta-ganti-password")
+    public ResponseEntity<Map<String, String>> mintaGantiPassword(Authentication authentication) {
+        verifikasiService.mintaResetPassword(authentication.getName());
+        return ResponseEntity.ok(Map.of("pesan", "Link verifikasi ganti password telah dikirim ke email Anda"));
     }
 }

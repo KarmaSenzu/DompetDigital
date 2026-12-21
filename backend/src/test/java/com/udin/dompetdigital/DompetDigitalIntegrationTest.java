@@ -4,25 +4,38 @@ import com.jayway.jsonpath.JsonPath;
 import com.udin.dompetdigital.transaksi.TransaksiRepository;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
+import com.udin.dompetdigital.verifikasi.TokenVerifikasiRepository;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.Properties;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration test end-to-end dengan MockMvc, Spring Security, JwtFilter, dan database H2 in-memory.
- * Menguji alur HTTP asli: Register (nomor rekening otomatis), Atur PIN, Cek Rekening, Top Up, Transfer pakai rekening+PIN, dan Riwayat.
+ * JavaMailSender di-mock agar tidak mengirim email ke SMTP sungguhan saat automated test berjalan.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -37,10 +50,20 @@ class DompetDigitalIntegrationTest {
     @Autowired
     private TransaksiRepository transaksiRepository;
 
+    @Autowired
+    private TokenVerifikasiRepository tokenVerifikasiRepository;
+
+    @MockitoBean
+    private JavaMailSender javaMailSender;
+
     @BeforeEach
     void bersihkanData() {
+        tokenVerifikasiRepository.deleteAll();
         transaksiRepository.deleteAll();
         userRepository.deleteAll();
+        reset(javaMailSender);
+        when(javaMailSender.createMimeMessage())
+                .thenAnswer(inv -> new MimeMessage(Session.getInstance(new Properties())));
     }
 
     @Test
@@ -120,7 +143,6 @@ class DompetDigitalIntegrationTest {
 
         String rekeningBudi = userRepository.findByEmail("budi@example.com").orElseThrow().getNomorRekening();
 
-        // 1. Cek rekening Budi (harus tampil nama tanpa email/saldo)
         mockMvc.perform(get("/api/users/cek-rekening")
                         .param("nomor", rekeningBudi)
                         .header("Authorization", "Bearer " + tokenUdin))
@@ -130,7 +152,6 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.saldo").doesNotExist());
 
-        // 2. Udin Top Up saldo 100.000
         mockMvc.perform(post("/api/transaksi/topup")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -144,7 +165,6 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.jenis").value("TOPUP"))
                 .andExpect(jsonPath("$.jumlah").value(100000.00));
 
-        // 3. Transfer sebelum atur PIN harus ditolak 400
         mockMvc.perform(post("/api/transaksi/transfer")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -157,7 +177,6 @@ class DompetDigitalIntegrationTest {
                                 """.formatted(rekeningBudi)))
                 .andExpect(status().isBadRequest());
 
-        // 4. Udin atur PIN 6-digit
         mockMvc.perform(put("/api/users/pin")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -168,7 +187,17 @@ class DompetDigitalIntegrationTest {
                                 """))
                 .andExpect(status().isOk());
 
-        // 5. Transfer dengan PIN salah harus 401
+        // Pengaturan PIN kedua via PUT /api/users/pin harus ditolak 403 (wajib lewat email)
+        mockMvc.perform(put("/api/users/pin")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "pin": "654321"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
         mockMvc.perform(post("/api/transaksi/transfer")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -181,7 +210,6 @@ class DompetDigitalIntegrationTest {
                                 """.formatted(rekeningBudi)))
                 .andExpect(status().isUnauthorized());
 
-        // 6. Transfer dengan PIN benar berhasil 201 dan tidak membocorkan email
         mockMvc.perform(post("/api/transaksi/transfer")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -204,7 +232,6 @@ class DompetDigitalIntegrationTest {
         assertThat(userRepository.findByEmail("budi@example.com").orElseThrow().getSaldo())
                 .isEqualByComparingTo("25000.00");
 
-        // 7. Riwayat Udin ada 2 (TRANSFER KELUAR dan TOPUP MASUK), riwayat Budi ada 1 (TRANSFER MASUK)
         mockMvc.perform(get("/api/transaksi")
                         .header("Authorization", "Bearer " + tokenUdin))
                 .andExpect(status().isOk())
@@ -220,6 +247,112 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.totalData").value(1))
                 .andExpect(jsonPath("$.data[0].arah").value("MASUK"))
                 .andExpect(jsonPath("$.data[0].emailPengirim").doesNotExist());
+    }
+
+    @Test
+    void verifikasiEmail_gantiPasswordDanGantiPin_mengirimLinkDanSekaliPakai() throws Exception {
+        String tokenUdin = daftarDanLogin("Udin", "udin@example.com", "password123");
+
+        // 1. Atur PIN pertama kali
+        mockMvc.perform(put("/api/users/pin")
+                        .header("Authorization", "Bearer " + tokenUdin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "pin": "111111"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        // 2. Minta link ganti PIN via email
+        mockMvc.perform(post("/api/users/minta-ganti-pin")
+                        .header("Authorization", "Bearer " + tokenUdin))
+                .andExpect(status().isOk());
+
+        String tokenPin = ambilTokenDariEmail("/verifikasi/ganti-pin?token=");
+
+        // 3. Buka halaman web form ganti PIN lalu submit form HTML
+        mockMvc.perform(get("/verifikasi/ganti-pin").param("token", tokenPin))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Buat PIN Baru")));
+
+        mockMvc.perform(post("/verifikasi/ganti-pin")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("token", tokenPin)
+                        .param("pinBaru", "654321")
+                        .param("konfirmasiPin", "654321"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("PIN Berhasil Diubah")));
+
+        // Token yang sudah dipakai tidak boleh bisa dipakai ulang
+        mockMvc.perform(post("/api/auth/ganti-pin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "token": "%s",
+                                  "pinBaru": "999999"
+                                }
+                                """.formatted(tokenPin)))
+                .andExpect(status().isBadRequest());
+
+        // 4. Minta link reset password via endpoint publik lupa-password
+        mockMvc.perform(post("/api/auth/lupa-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "udin@example.com"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        String tokenPassword = ambilTokenDariEmail("/verifikasi/reset-password?token=");
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "token": "%s",
+                                  "passwordBaru": "passwordBaru99"
+                                }
+                                """.formatted(tokenPassword)))
+                .andExpect(status().isOk());
+
+        // Password lama harus gagal 401, password baru sukses 200
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "udin@example.com",
+                                  "password": "password123"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "udin@example.com",
+                                  "password": "passwordBaru99"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").exists());
+    }
+
+    private String ambilTokenDariEmail(String prefixPath) throws Exception {
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(javaMailSender, atLeastOnce()).send(captor.capture());
+        String bodyTerakhir = captor.getAllValues().getLast().getContent().toString();
+        assertThat(bodyTerakhir).contains(prefixPath);
+        int start = bodyTerakhir.indexOf(prefixPath) + prefixPath.length();
+        int end = start;
+        while (end < bodyTerakhir.length()) {
+            char c = bodyTerakhir.charAt(end);
+            if (Character.isWhitespace(c) || c == '"' || c == '<') break;
+            end++;
+        }
+        return bodyTerakhir.substring(start, end);
     }
 
     private String daftarDanLogin(String nama, String email, String password) throws Exception {

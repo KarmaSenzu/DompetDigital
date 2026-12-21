@@ -103,6 +103,18 @@ public class VerifikasiWebController {
         }
     }
 
+    /**
+     * Halaman landing setelah user menyelesaikan atau menutup checkout Midtrans Snap di browser.
+     */
+    @GetMapping(value = "/topup-selesai", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> halamanTopUpSelesai() {
+        return ResponseEntity.ok(renderStatusPage(
+                "Pembayaran Diproses",
+                "Proses pembayaran di Midtrans telah selesai. Silakan kembali ke aplikasi Dompet Digital dan tekan tombol Cek Status Pembayaran untuk memperbarui saldo Anda.",
+                true
+        ));
+    }
+
     private String renderFormResetPassword(String token, String pesanError) {
         String safeToken = HtmlUtils.htmlEscape(token == null ? "" : token);
         String blokError = pesanError == null ? ""

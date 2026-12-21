@@ -176,26 +176,6 @@ class TransaksiServiceTest {
     }
 
     @Test
-    void topUpBerhasil_menambahSaldoDanMencatatJenisTopUp() {
-        User udin = buatUser(1L, "Udin", "udin@mail.com", "8811111101", null, new BigDecimal("10000.00"));
-        when(userRepository.findIdByEmail("udin@mail.com")).thenReturn(Optional.of(1L));
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(udin));
-        when(transaksiRepository.save(any(Transaksi.class))).thenAnswer(invocation -> {
-            Transaksi t = invocation.getArgument(0);
-            ReflectionTestUtils.setField(t, "id", 20L);
-            return t;
-        });
-
-        TransaksiResponse hasil = transaksiService.topUp("udin@mail.com", new TopUpRequest(new BigDecimal("50000.00"), null));
-
-        assertThat(udin.getSaldo()).isEqualByComparingTo("60000.00");
-        assertThat(hasil.jenis()).isEqualTo(JenisTransaksi.TOPUP);
-        assertThat(hasil.nomorRekeningPengirim()).isNull();
-        assertThat(hasil.nomorRekeningPenerima()).isEqualTo("8811111101");
-        assertThat(hasil.catatan()).isEqualTo("Top Up Saldo Simulasi");
-    }
-
-    @Test
     void riwayatTransaksi_menentukanArahMasukKeluarDanTopUpDenganBenar() {
         User udin = buatUser(1L, "Udin", "udin@mail.com", "8811111101", "123456", new BigDecimal("50000.00"));
         User budi = buatUser(2L, "Budi", "budi@mail.com", "8822222202", "654321", new BigDecimal("50000.00"));

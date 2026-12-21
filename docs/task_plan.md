@@ -26,5 +26,6 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Inisialisasi frontend `mobile/` (Kotlin Android Jetpack Compose + Retrofit + Keystore)
 - [x] Backend Phase 2: Nomor Rekening unik, PIN Transaksi 6-digit (BCrypt), Cek Rekening, & Simulasi Top Up (`V2`)
 - [x] Backend Verifikasi Email: Link ganti password & ganti PIN via Gmail SMTP + tabel `token_verifikasi` (`V3`)
-- [x] Update `docs/api-contract.md` untuk Phase 2 + Verifikasi Email
-- [ ] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Top Up, & Menu Ganti Password/PIN via Email
+- [x] Backend Midtrans Sandbox: Top Up khusus melalui Payment Gateway Midtrans Snap + Webhook SHA-512 idempoten (`V4`)
+- [x] Update `docs/api-contract.md` untuk Phase 2 + Verifikasi Email + Midtrans Sandbox
+- [ ] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Top Up Midtrans Snap, & Menu Ganti Password/PIN via Email

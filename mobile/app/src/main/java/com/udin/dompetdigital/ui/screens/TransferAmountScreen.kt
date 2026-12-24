@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,32 +37,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.udin.dompetdigital.data.remote.TransaksiResponse
-import com.udin.dompetdigital.data.repository.ApiResult
-import com.udin.dompetdigital.data.repository.DompetRepository
 import com.udin.dompetdigital.ui.components.DompetPrimaryButton
 import com.udin.dompetdigital.ui.theme.DompetColors
 import com.udin.dompetdigital.util.RupiahFormatter
-import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
 /**
  * Layar input nominal & catatan transfer dengan tema gelap (#020518) dan keypad angka bulat (#1A1D2E)
- * ala TransferAmountPage Bank Sha -> memanggil POST /api/transaksi/transfer.
+ * ala TransferAmountPage Bank Sha -> setelah nominal valid, melanjutkan ke layar konfirmasi PIN 6-digit.
  */
 @Composable
 fun TransferAmountScreen(
-    repository: DompetRepository,
-    emailPenerima: String,
+    nomorRekeningPenerima: String,
+    namaPenerima: String,
     onKembali: () -> Unit,
-    onTransferSukses: (TransaksiResponse) -> Unit,
-    onSesiHabis: () -> Unit,
+    onLanjutPin: (jumlah: BigDecimal, catatan: String?) -> Unit,
 ) {
     var digitNominal by remember { mutableStateOf("") }
     var catatan by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
     var pesanError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     fun tambahDigit(digit: String) {
         pesanError = null
@@ -112,14 +104,14 @@ fun TransferAmountScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Ke: $emailPenerima",
+            text = "Ke: $namaPenerima ($nomorRekeningPenerima)",
             color = DompetColors.GreyText,
             fontSize = 13.sp,
+            textAlign = TextAlign.Center,
         )
 
         Spacer(modifier = Modifier.height(26.dp))
 
-        // Tampilan nominal besar gaya Bank Sha
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "Rp ",
@@ -171,7 +163,6 @@ fun TransferAmountScreen(
 
         Spacer(modifier = Modifier.height(26.dp))
 
-        // Keypad angka 3x4 gaya Bank Sha
         val barisKeypad = listOf(
             listOf("1", "2", "3"),
             listOf("4", "5", "6"),
@@ -216,28 +207,13 @@ fun TransferAmountScreen(
         Spacer(modifier = Modifier.height(28.dp))
 
         DompetPrimaryButton(
-            text = "Kirim Sekarang",
-            loading = loading,
+            text = "Lanjut Konfirmasi PIN",
             onClick = {
                 val nominal = digitNominal.toBigDecimalOrNull() ?: BigDecimal.ZERO
                 if (nominal.compareTo(BigDecimal.ZERO) <= 0) {
                     pesanError = "Masukkan nominal transfer lebih dari Rp 0"
-                    return@DompetPrimaryButton
-                }
-                loading = true
-                pesanError = null
-                scope.launch {
-                    val hasil = repository.transfer(
-                        emailPenerima = emailPenerima,
-                        jumlah = nominal,
-                        catatan = catatan.trim().ifBlank { null },
-                    )
-                    when (hasil) {
-                        is ApiResult.Sukses -> onTransferSukses(hasil.data)
-                        is ApiResult.Gagal -> pesanError = hasil.pesan
-                        ApiResult.SesiHabis -> onSesiHabis()
-                    }
-                    loading = false
+                } else {
+                    onLanjutPin(nominal, catatan.trim().ifBlank { null })
                 }
             },
         )

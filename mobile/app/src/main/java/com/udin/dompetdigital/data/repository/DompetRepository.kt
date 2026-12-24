@@ -4,11 +4,17 @@ import com.udin.dompetdigital.data.local.TokenManager
 import com.udin.dompetdigital.data.remote.ApiClient
 import com.udin.dompetdigital.data.remote.ApiError
 import com.udin.dompetdigital.data.remote.ApiService
+import com.udin.dompetdigital.data.remote.AturPinRequest
+import com.udin.dompetdigital.data.remote.CekRekeningResponse
 import com.udin.dompetdigital.data.remote.HalamanResponse
 import com.udin.dompetdigital.data.remote.LoginRequest
+import com.udin.dompetdigital.data.remote.LupaPasswordRequest
+import com.udin.dompetdigital.data.remote.PesanResponse
 import com.udin.dompetdigital.data.remote.RegisterRequest
 import com.udin.dompetdigital.data.remote.RegisterResponse
 import com.udin.dompetdigital.data.remote.RiwayatTransaksiResponse
+import com.udin.dompetdigital.data.remote.TopUpOrderResponse
+import com.udin.dompetdigital.data.remote.TopUpRequest
 import com.udin.dompetdigital.data.remote.TransaksiResponse
 import com.udin.dompetdigital.data.remote.TransferRequest
 import com.udin.dompetdigital.data.remote.UserResponse
@@ -62,17 +68,75 @@ class DompetRepository(
         }
     }
 
+    suspend fun lupaPassword(email: String): ApiResult<PesanResponse> = eksekusiPublik {
+        apiService.lupaPassword(LupaPasswordRequest(email = email))
+    }
+
     suspend fun ambilProfil(): ApiResult<UserResponse> = eksekusiTerproteksi {
         apiService.profilSaya()
     }
 
+    suspend fun cekRekening(nomor: String): ApiResult<CekRekeningResponse> = eksekusiTerproteksi {
+        apiService.cekRekening(nomor.trim())
+    }
+
+    suspend fun aturPinPertama(pin: String): ApiResult<PesanResponse> = eksekusiTerproteksi {
+        apiService.aturPinPertama(AturPinRequest(pin))
+    }
+
+    suspend fun mintaGantiPin(): ApiResult<PesanResponse> = eksekusiTerproteksi {
+        apiService.mintaGantiPin()
+    }
+
+    suspend fun mintaGantiPassword(): ApiResult<PesanResponse> = eksekusiTerproteksi {
+        apiService.mintaGantiPassword()
+    }
+
     suspend fun transfer(
-        emailPenerima: String,
+        nomorRekeningPenerima: String,
         jumlah: BigDecimal,
         catatan: String?,
-    ): ApiResult<TransaksiResponse> = eksekusiTerproteksi {
-        apiService.transfer(TransferRequest(emailPenerima, jumlah, catatan))
+        pin: String,
+    ): ApiResult<TransaksiResponse> {
+        return try {
+            val response = apiService.transfer(TransferRequest(nomorRekeningPenerima, jumlah, catatan, pin))
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                ApiResult.Sukses(body)
+            } else if (response.code() == 401) {
+                // Khusus endpoint transfer: 401 bisa berarti "PIN transaksi salah" (body JSON ApiError)
+                // atau JWT expired (body kosong). Jangan hapus token jika pesan berasal dari PIN salah.
+                val raw = response.errorBody()?.string().orEmpty()
+                if (raw.isBlank()) {
+                    tokenManager.hapusToken()
+                    ApiResult.SesiHabis
+                } else {
+                    parseRawError(raw, 401)
+                }
+            } else {
+                parseErrorBody(response)
+            }
+        } catch (e: IOException) {
+            ApiResult.Gagal("Tidak dapat terhubung ke server. Pastikan backend menyala.")
+        } catch (e: Exception) {
+            ApiResult.Gagal("Terjadi kesalahan: ${e.localizedMessage ?: "tidak diketahui"}")
+        }
     }
+
+    suspend fun buatOrderTopUp(jumlah: BigDecimal, catatan: String?): ApiResult<TopUpOrderResponse> =
+        eksekusiTerproteksi {
+            apiService.buatOrderTopUp(TopUpRequest(jumlah = jumlah, catatan = catatan))
+        }
+
+    suspend fun daftarOrderTopUp(page: Int = 0, size: Int = 10): ApiResult<HalamanResponse<TopUpOrderResponse>> =
+        eksekusiTerproteksi {
+            apiService.daftarOrderTopUp(page = page, size = size)
+        }
+
+    suspend fun cekStatusTopUp(orderId: String): ApiResult<TopUpOrderResponse> =
+        eksekusiTerproteksi {
+            apiService.cekStatusTopUp(orderId)
+        }
 
     suspend fun ambilRiwayat(page: Int, size: Int = 10): ApiResult<HalamanResponse<RiwayatTransaksiResponse>> =
         eksekusiTerproteksi {
@@ -98,8 +162,6 @@ class DompetRepository(
     private suspend fun <T> eksekusiTerproteksi(call: suspend () -> Response<T>): ApiResult<T> {
         return try {
             val response = call()
-            // Penting sesuai docs/api-contract.md: cek 401 sebelum parse errorBody karena endpoint terproteksi
-            // bisa membalas 401 dengan body kosong dari SecurityConfig/JwtFilter.
             if (response.code() == 401) {
                 tokenManager.hapusToken()
                 return ApiResult.SesiHabis
@@ -119,8 +181,12 @@ class DompetRepository(
 
     private fun <T> parseErrorBody(response: Response<T>): ApiResult.Gagal {
         val raw = response.errorBody()?.string().orEmpty()
+        return parseRawError(raw, response.code())
+    }
+
+    private fun parseRawError(raw: String, statusCode: Int): ApiResult.Gagal {
         if (raw.isBlank()) {
-            return ApiResult.Gagal("Permintaan gagal (kode ${response.code()})")
+            return ApiResult.Gagal("Permintaan gagal (kode $statusCode)")
         }
         return try {
             val error = ApiClient.gson.fromJson(raw, ApiError::class.java)
@@ -129,7 +195,7 @@ class DompetRepository(
                 fieldErrors = error?.errors ?: emptyMap(),
             )
         } catch (_: Exception) {
-            ApiResult.Gagal("Permintaan gagal (kode ${response.code()})")
+            ApiResult.Gagal("Permintaan gagal (kode $statusCode)")
         }
     }
 }

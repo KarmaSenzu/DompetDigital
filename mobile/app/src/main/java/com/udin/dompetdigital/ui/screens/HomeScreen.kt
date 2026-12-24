@@ -24,9 +24,9 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -36,6 +36,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,14 +68,16 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
 /**
- * Layar utama dengan 3 tab (Overview, Riwayat, Profil) + tombol aksi cepat Transfer di tengah bawah
- * mengacu pada layout HomePage Bank Sha.
+ * Layar utama dengan 3 tab (Beranda, Riwayat, Profil) + tombol aksi cepat Transfer.
+ * Mengacu pada layout HomePage Bank Sha dengan kartu Nomor Rekening, Top Up aktif, dan pengingat atur PIN.
  */
 @Composable
 fun HomeScreen(
     repository: DompetRepository,
     refreshTrigger: Int,
-    onKeTransfer: (emailPenerimaAwal: String?) -> Unit,
+    onKeTransfer: (nomorRekeningAwal: String?, namaAwal: String?) -> Unit,
+    onKeTopUp: () -> Unit,
+    onKeAturPin: () -> Unit,
     onSesiHabis: () -> Unit,
 ) {
     var tabAktif by remember { mutableIntStateOf(0) }
@@ -81,6 +85,7 @@ fun HomeScreen(
     var transaksiTerbaru by remember { mutableStateOf<List<RiwayatTransaksiResponse>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var pesanError by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun muatDataBeranda() {
@@ -108,15 +113,24 @@ fun HomeScreen(
         }
     }
 
+    fun mulaiTransfer(nomorRekening: String?, nama: String?) {
+        if (profil?.sudahAturPin == false) {
+            onKeAturPin()
+        } else {
+            onKeTransfer(nomorRekening, nama)
+        }
+    }
+
     LaunchedEffect(refreshTrigger) {
         muatDataBeranda()
     }
 
     Scaffold(
         containerColor = DompetColors.LightBackground,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { onKeTransfer(null) },
+                onClick = { mulaiTransfer(null, null) },
                 shape = CircleShape,
                 containerColor = DompetColors.PurplePrimary,
                 contentColor = DompetColors.White,
@@ -179,7 +193,14 @@ fun HomeScreen(
                 loading = loading,
                 pesanError = pesanError,
                 onRefresh = { muatDataBeranda() },
-                onKeTransfer = onKeTransfer,
+                onSalinRekening = {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Nomor rekening berhasil disalin")
+                    }
+                },
+                onKeTransfer = { nomor, nama -> mulaiTransfer(nomor, nama) },
+                onKeTopUp = onKeTopUp,
+                onKeAturPin = onKeAturPin,
                 onKeRiwayat = { tabAktif = 1 },
                 onKeProfil = { tabAktif = 2 },
             )
@@ -191,7 +212,10 @@ fun HomeScreen(
             )
             2 -> ProfileScreen(
                 modifier = Modifier.padding(innerPadding),
+                repository = repository,
                 profil = profil,
+                onKeAturPin = onKeAturPin,
+                onSesiHabis = onSesiHabis,
                 onLogout = {
                     repository.logout()
                     onSesiHabis()
@@ -209,22 +233,28 @@ private fun BerandaTab(
     loading: Boolean,
     pesanError: String?,
     onRefresh: () -> Unit,
-    onKeTransfer: (String?) -> Unit,
+    onSalinRekening: () -> Unit,
+    onKeTransfer: (String?, String?) -> Unit,
+    onKeTopUp: () -> Unit,
+    onKeAturPin: () -> Unit,
     onKeRiwayat: () -> Unit,
     onKeProfil: () -> Unit,
 ) {
-    // Daftar penerima unik dari transaksi KELUAR untuk bagian "Kirim Lagi"
+    // Daftar penerima unik dari transaksi TRANSFER KELUAR untuk bagian "Kirim Lagi"
     val penerimaTerakhir = remember(transaksiTerbaru) {
         transaksiTerbaru
-            .filter { it.arah.equals("KELUAR", ignoreCase = true) }
-            .distinctBy { it.emailPenerima }
+            .filter {
+                it.jenis.equals("TRANSFER", ignoreCase = true)
+                        && it.arah.equals("KELUAR", ignoreCase = true)
+            }
+            .distinctBy { it.nomorRekeningPenerima }
             .take(6)
     }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
             Row(
@@ -292,9 +322,47 @@ private fun BerandaTab(
             item {
                 BankShaWalletCard(
                     nama = profil?.nama ?: "Pengguna",
-                    userId = profil?.id ?: 0L,
+                    nomorRekening = profil?.nomorRekening.orEmpty(),
                     saldo = profil?.saldo ?: BigDecimal.ZERO,
+                    onSalinRekening = onSalinRekening,
                 )
+            }
+        }
+
+        if (profil != null && !profil.sudahAturPin) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = DompetColors.PurplePrimary.copy(alpha = 0.1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onKeAturPin),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = DompetColors.PurplePrimary,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Atur PIN Transaksi 6-Digit",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DompetColors.BlackText,
+                            )
+                            Text(
+                                text = "Wajib diatur sebelum melakukan transfer. Ketuk di sini.",
+                                fontSize = 12.sp,
+                                color = DompetColors.GreyText,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -329,20 +397,19 @@ private fun BerandaTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     QuickServiceButton(
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        label = "Top Up",
+                        onClick = onKeTopUp,
+                    )
+                    QuickServiceButton(
                         icon = Icons.AutoMirrored.Rounded.Send,
                         label = "Transfer",
-                        onClick = { onKeTransfer(null) },
+                        onClick = { onKeTransfer(null, null) },
                     )
                     QuickServiceButton(
                         icon = Icons.Rounded.History,
                         label = "Riwayat",
                         onClick = onKeRiwayat,
-                    )
-                    QuickServiceButton(
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        label = "Top Up",
-                        aktif = false,
-                        onClick = {},
                     )
                     QuickServiceButton(
                         icon = Icons.Rounded.Person,
@@ -364,13 +431,15 @@ private fun BerandaTab(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(penerimaTerakhir, key = { it.emailPenerima }) { item ->
+                        items(penerimaTerakhir, key = { it.nomorRekeningPenerima }) { item ->
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = DompetColors.White,
                                 modifier = Modifier
-                                    .width(105.dp)
-                                    .clickable { onKeTransfer(item.emailPenerima) },
+                                    .width(114.dp)
+                                    .clickable {
+                                        onKeTransfer(item.nomorRekeningPenerima, item.namaPenerima)
+                                    },
                             ) {
                                 Column(
                                     modifier = Modifier.padding(vertical = 16.dp, horizontal = 10.dp),
@@ -398,6 +467,12 @@ private fun BerandaTab(
                                         color = DompetColors.BlackText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.nomorRekeningPenerima,
+                                        fontSize = 10.sp,
+                                        color = DompetColors.GreyText,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -435,7 +510,7 @@ private fun BerandaTab(
                 ) {
                     if (transaksiTerbaru.isEmpty()) {
                         Text(
-                            text = "Belum ada transaksi. Coba kirim saldo ke akun lain lewat tombol Transfer.",
+                            text = "Belum ada transaksi. Coba isi saldo lewat Top Up atau transfer ke rekening lain.",
                             color = DompetColors.GreyText,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(20.dp),

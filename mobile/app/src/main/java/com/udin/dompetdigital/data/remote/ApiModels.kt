@@ -16,6 +16,7 @@ data class RegisterRequest(
 data class RegisterResponse(
     val id: Long,
     val email: String,
+    val nomorRekening: String,
 )
 
 data class LoginRequest(
@@ -27,25 +28,64 @@ data class LoginResponse(
     val token: String,
 )
 
+data class LupaPasswordRequest(
+    val email: String,
+)
+
+data class PesanResponse(
+    val pesan: String,
+)
+
 data class UserResponse(
     val id: Long,
     val nama: String,
     val email: String,
+    val nomorRekening: String,
+    val sudahAturPin: Boolean,
     val saldo: BigDecimal,
     val dibuatPada: String?,
 )
 
+data class CekRekeningResponse(
+    val nomorRekening: String,
+    val nama: String,
+)
+
+data class AturPinRequest(
+    val pin: String,
+)
+
 data class TransferRequest(
-    val emailPenerima: String,
+    val nomorRekeningPenerima: String,
+    val jumlah: BigDecimal,
+    val catatan: String? = null,
+    val pin: String,
+)
+
+data class TopUpRequest(
     val jumlah: BigDecimal,
     val catatan: String? = null,
 )
 
+data class TopUpOrderResponse(
+    val id: Long,
+    val orderId: String,
+    val jumlah: BigDecimal,
+    val catatan: String?,
+    val metodePembayaran: String?,
+    val snapToken: String?,
+    val redirectUrl: String?,
+    val status: String,
+    val dibuatPada: String,
+    val diperbaruiPada: String,
+)
+
 data class TransaksiResponse(
     val id: Long,
-    val emailPengirim: String,
-    val namaPengirim: String,
-    val emailPenerima: String,
+    val jenis: String,
+    val nomorRekeningPengirim: String?,
+    val namaPengirim: String?,
+    val nomorRekeningPenerima: String,
     val namaPenerima: String,
     val jumlah: BigDecimal,
     val catatan: String?,
@@ -55,10 +95,11 @@ data class TransaksiResponse(
 
 data class RiwayatTransaksiResponse(
     val id: Long,
+    val jenis: String,
     val arah: String,
-    val emailPengirim: String,
-    val namaPengirim: String,
-    val emailPenerima: String,
+    val nomorRekeningPengirim: String?,
+    val namaPengirim: String?,
+    val nomorRekeningPenerima: String,
     val namaPenerima: String,
     val jumlah: BigDecimal,
     val catatan: String?,

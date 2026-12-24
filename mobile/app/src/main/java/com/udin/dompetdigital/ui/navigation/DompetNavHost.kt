@@ -5,42 +5,63 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.udin.dompetdigital.data.remote.TopUpOrderResponse
 import com.udin.dompetdigital.data.remote.TransaksiResponse
+import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
+import com.udin.dompetdigital.ui.screens.ForgotPasswordScreen
 import com.udin.dompetdigital.ui.screens.HomeScreen
 import com.udin.dompetdigital.ui.screens.OnboardingScreen
+import com.udin.dompetdigital.ui.screens.PinScreen
 import com.udin.dompetdigital.ui.screens.SignInScreen
 import com.udin.dompetdigital.ui.screens.SignUpScreen
 import com.udin.dompetdigital.ui.screens.SplashScreen
+import com.udin.dompetdigital.ui.screens.TopUpCheckoutScreen
+import com.udin.dompetdigital.ui.screens.TopUpScreen
 import com.udin.dompetdigital.ui.screens.TransferAmountScreen
 import com.udin.dompetdigital.ui.screens.TransferSuccessScreen
 import com.udin.dompetdigital.ui.screens.TransferTargetScreen
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
 
 private object Rute {
     const val SPLASH = "splash"
     const val ONBOARDING = "onboarding"
     const val SIGN_IN = "sign_in"
     const val SIGN_UP = "sign_up"
+    const val FORGOT_PASSWORD = "forgot_password"
     const val HOME = "home"
+    const val ATUR_PIN = "atur_pin"
+    const val TOP_UP = "top_up"
+    const val TOP_UP_CHECKOUT = "top_up_checkout"
     const val TRANSFER_TARGET = "transfer_target"
     const val TRANSFER_AMOUNT = "transfer_amount"
+    const val TRANSFER_PIN = "transfer_pin"
     const val TRANSFER_SUCCESS = "transfer_success"
 }
 
 /**
  * Pengatur navigasi antar layar Jetpack Compose.
- * Menjaga alur autentikasi (Splash -> Onboarding/SignIn -> Home -> Transfer -> Success)
- * serta mengarahkan user kembali ke SignIn jika terjadi 401 SesiHabis.
+ * Menjaga alur autentikasi, pengaturan PIN pertama kali, Top Up via Midtrans Snap,
+ * serta transfer memakai Nomor Rekening + konfirmasi PIN 6-digit.
  */
 @Composable
 fun DompetNavHost(repository: DompetRepository) {
     val navController = rememberNavController()
-    var emailPenerimaTerpilih by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    var nomorRekeningTerpilih by remember { mutableStateOf("") }
+    var namaPenerimaTerpilih by remember { mutableStateOf("") }
+    var jumlahTransferTerpilih by remember { mutableStateOf(BigDecimal.ZERO) }
+    var catatanTransferTerpilih by remember { mutableStateOf<String?>(null) }
     var transaksiTerakhirSukses by remember { mutableStateOf<TransaksiResponse?>(null) }
+    var orderTopUpAktif by remember { mutableStateOf<TopUpOrderResponse?>(null) }
+    var bukaSnapOtomatis by remember { mutableStateOf(true) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun keSignInBersih() {
@@ -84,6 +105,7 @@ fun DompetNavHost(repository: DompetRepository) {
                 repository = repository,
                 onLoginSukses = { keHomeBersih() },
                 onKeSignUp = { navController.navigate(Rute.SIGN_UP) },
+                onKeLupaPassword = { navController.navigate(Rute.FORGOT_PASSWORD) },
             )
         }
 
@@ -95,29 +117,92 @@ fun DompetNavHost(repository: DompetRepository) {
             )
         }
 
+        composable(Rute.FORGOT_PASSWORD) {
+            ForgotPasswordScreen(
+                repository = repository,
+                onKembali = { navController.popBackStack() },
+            )
+        }
+
         composable(Rute.HOME) {
             HomeScreen(
                 repository = repository,
                 refreshTrigger = refreshTrigger,
-                onKeTransfer = { emailAwal ->
-                    emailPenerimaTerpilih = emailAwal
-                    if (emailAwal.isNullOrBlank()) {
+                onKeTransfer = { nomorRekening, nama ->
+                    nomorRekeningTerpilih = nomorRekening.orEmpty()
+                    namaPenerimaTerpilih = nama.orEmpty()
+                    if (nomorRekening.isNullOrBlank()) {
                         navController.navigate(Rute.TRANSFER_TARGET)
                     } else {
                         navController.navigate(Rute.TRANSFER_AMOUNT)
                     }
                 },
+                onKeTopUp = { navController.navigate(Rute.TOP_UP) },
+                onKeAturPin = { navController.navigate(Rute.ATUR_PIN) },
                 onSesiHabis = { keSignInBersih() },
             )
+        }
+
+        composable(Rute.ATUR_PIN) {
+            var loading by remember { mutableStateOf(false) }
+            var pesanError by remember { mutableStateOf<String?>(null) }
+
+            PinScreen(
+                judul = "Atur PIN Transaksi",
+                subjudul = "Masukkan 6 digit angka untuk PIN transaksi pertamamu",
+                loading = loading,
+                pesanError = pesanError,
+                onPinLengkap = { pin ->
+                    loading = true
+                    pesanError = null
+                    scope.launch {
+                        when (val hasil = repository.aturPinPertama(pin)) {
+                            is ApiResult.Sukses -> keHomeBersih()
+                            is ApiResult.Gagal -> pesanError = hasil.pesan
+                            ApiResult.SesiHabis -> keSignInBersih()
+                        }
+                        loading = false
+                    }
+                },
+                onKembali = { navController.popBackStack() },
+            )
+        }
+
+        composable(Rute.TOP_UP) {
+            TopUpScreen(
+                repository = repository,
+                onKembali = { navController.popBackStack() },
+                onOrderDibuat = { order, bukaOtomatis ->
+                    orderTopUpAktif = order
+                    bukaSnapOtomatis = bukaOtomatis
+                    navController.navigate(Rute.TOP_UP_CHECKOUT)
+                },
+                onSesiHabis = { keSignInBersih() },
+            )
+        }
+
+        composable(Rute.TOP_UP_CHECKOUT) {
+            val order = orderTopUpAktif
+            if (order != null) {
+                TopUpCheckoutScreen(
+                    repository = repository,
+                    orderAwal = order,
+                    bukaOtomatisSaatMasuk = bukaSnapOtomatis,
+                    onKembaliBeranda = { keHomeBersih() },
+                    onKembali = { navController.popBackStack() },
+                    onSesiHabis = { keSignInBersih() },
+                )
+            }
         }
 
         composable(Rute.TRANSFER_TARGET) {
             TransferTargetScreen(
                 repository = repository,
-                emailAwal = emailPenerimaTerpilih,
+                nomorRekeningAwal = nomorRekeningTerpilih,
                 onKembali = { navController.popBackStack() },
-                onLanjutNominal = { email ->
-                    emailPenerimaTerpilih = email
+                onLanjutNominal = { nomorRekening, namaPenerima ->
+                    nomorRekeningTerpilih = nomorRekening
+                    namaPenerimaTerpilih = namaPenerima
                     navController.navigate(Rute.TRANSFER_AMOUNT)
                 },
                 onSesiHabis = { keSignInBersih() },
@@ -125,18 +210,51 @@ fun DompetNavHost(repository: DompetRepository) {
         }
 
         composable(Rute.TRANSFER_AMOUNT) {
-            val emailTujuan = emailPenerimaTerpilih.orEmpty()
             TransferAmountScreen(
-                repository = repository,
-                emailPenerima = emailTujuan,
+                nomorRekeningPenerima = nomorRekeningTerpilih,
+                namaPenerima = namaPenerimaTerpilih.ifBlank { "Penerima" },
                 onKembali = { navController.popBackStack() },
-                onTransferSukses = { transaksi ->
-                    transaksiTerakhirSukses = transaksi
-                    navController.navigate(Rute.TRANSFER_SUCCESS) {
-                        popUpTo(Rute.HOME)
+                onLanjutPin = { jumlah, catatan ->
+                    jumlahTransferTerpilih = jumlah
+                    catatanTransferTerpilih = catatan
+                    navController.navigate(Rute.TRANSFER_PIN)
+                },
+            )
+        }
+
+        composable(Rute.TRANSFER_PIN) {
+            var loading by remember { mutableStateOf(false) }
+            var pesanError by remember { mutableStateOf<String?>(null) }
+
+            PinScreen(
+                judul = "Masukkan PIN",
+                subjudul = "Konfirmasi transfer ke $namaPenerimaTerpilih",
+                loading = loading,
+                pesanError = pesanError,
+                onPinLengkap = { pin ->
+                    loading = true
+                    pesanError = null
+                    scope.launch {
+                        val hasil = repository.transfer(
+                            nomorRekeningPenerima = nomorRekeningTerpilih,
+                            jumlah = jumlahTransferTerpilih,
+                            catatan = catatanTransferTerpilih,
+                            pin = pin,
+                        )
+                        when (hasil) {
+                            is ApiResult.Sukses -> {
+                                transaksiTerakhirSukses = hasil.data
+                                navController.navigate(Rute.TRANSFER_SUCCESS) {
+                                    popUpTo(Rute.HOME)
+                                }
+                            }
+                            is ApiResult.Gagal -> pesanError = hasil.pesan
+                            ApiResult.SesiHabis -> keSignInBersih()
+                        }
+                        loading = false
                     }
                 },
-                onSesiHabis = { keSignInBersih() },
+                onKembali = { navController.popBackStack() },
             )
         }
 

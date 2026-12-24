@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -43,6 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -194,20 +198,27 @@ fun DompetFormInput(
 
 /**
  * Kartu Wallet utama ala buildWalletCard() Bank Sha: gradient biru-ungu dengan ornamen lingkaran,
- * nama pemilik, nomor akun terformat, dan saldo BigDecimal.
+ * nama pemilik, nomor rekening unik (dengan tombol salin), dan saldo BigDecimal.
  */
 @Composable
 fun BankShaWalletCard(
     nama: String,
-    userId: Long,
+    nomorRekening: String,
     saldo: BigDecimal,
+    onSalinRekening: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val kodeAkun = userId.toString().padStart(4, '0')
+    val clipboard = LocalClipboardManager.current
+    val tampilanRekening = if (nomorRekening.isBlank()) {
+        "----------"
+    } else {
+        nomorRekening.chunked(4).joinToString("  ")
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(205.dp)
+            .height(210.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(
                 brush = Brush.linearGradient(
@@ -262,13 +273,38 @@ fun BankShaWalletCard(
                 )
             }
 
-            Text(
-                text = "****  ****  ****  $kodeAkun",
-                color = DompetColors.White.copy(alpha = 0.9f),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 2.sp,
-            )
+            Column {
+                Text(
+                    text = "Nomor Rekening",
+                    color = DompetColors.White.copy(alpha = 0.7f),
+                    fontSize = 11.sp,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable(enabled = nomorRekening.isNotBlank()) {
+                        clipboard.setText(AnnotatedString(nomorRekening))
+                        onSalinRekening?.invoke()
+                    },
+                ) {
+                    Text(
+                        text = tampilanRekening,
+                        color = DompetColors.White.copy(alpha = 0.95f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.8.sp,
+                    )
+                    if (nomorRekening.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin nomor rekening",
+                            tint = DompetColors.BlueAccent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
 
             Column {
                 Text(
@@ -329,22 +365,26 @@ fun QuickServiceButton(
 
 /**
  * Baris riwayat transaksi ala HomeLatestTransactionItem di Bank Sha.
- * Menampilkan arah MASUK (hijau) / KELUAR (merah), nama lawan transaksi, waktu/catatan, dan nominal.
+ * Mendukung TOPUP maupun TRANSFER dengan nomor rekening (tanpa mengekspos email).
  */
 @Composable
 fun TransactionItemRow(
     item: RiwayatTransaksiResponse,
     modifier: Modifier = Modifier,
 ) {
-    val adalahMasuk = item.arah.equals("MASUK", ignoreCase = true)
+    val adalahTopUp = item.jenis.equals("TOPUP", ignoreCase = true)
+    val adalahMasuk = adalahTopUp || item.arah.equals("MASUK", ignoreCase = true)
     val warnaStatus = if (adalahMasuk) DompetColors.GreenSuccess else DompetColors.RedError
-    val namaLawan = if (adalahMasuk) item.namaPengirim else item.namaPenerima
-    val keterangan = if (!item.catatan.isNullOrBlank()) {
-        item.catatan
-    } else if (adalahMasuk) {
-        "Dari ${item.emailPengirim}"
-    } else {
-        "Ke ${item.emailPenerima}"
+    val judul = when {
+        adalahTopUp -> "Top Up Saldo"
+        adalahMasuk -> item.namaPengirim ?: "Transfer Masuk"
+        else -> item.namaPenerima
+    }
+    val keterangan = when {
+        !item.catatan.isNullOrBlank() -> item.catatan
+        adalahTopUp -> "Rek. ${item.nomorRekeningPenerima}"
+        adalahMasuk -> "Dari Rek. ${item.nomorRekeningPengirim.orEmpty()}"
+        else -> "Ke Rek. ${item.nomorRekeningPenerima}"
     }
     val tanggalRingkas = item.dibuatPada.take(10)
 
@@ -362,7 +402,11 @@ fun TransactionItemRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (adalahMasuk) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                imageVector = when {
+                    adalahTopUp -> Icons.Rounded.AccountBalanceWallet
+                    adalahMasuk -> Icons.Rounded.ArrowDownward
+                    else -> Icons.Rounded.ArrowUpward
+                },
                 contentDescription = item.arah,
                 tint = warnaStatus,
                 modifier = Modifier.size(22.dp),
@@ -373,7 +417,7 @@ fun TransactionItemRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = namaLawan,
+                text = judul,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = DompetColors.BlackText,

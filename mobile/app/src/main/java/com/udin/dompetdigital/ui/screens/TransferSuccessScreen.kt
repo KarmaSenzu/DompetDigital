@@ -31,13 +31,15 @@ import com.udin.dompetdigital.ui.theme.DompetColors
 import com.udin.dompetdigital.util.RupiahFormatter
 
 /**
- * Layar konfirmasi transfer berhasil ala TransferSuccessPage Bank Sha.
+ * Layar konfirmasi berhasil (untuk Transfer maupun Top Up) ala TransferSuccessPage Bank Sha.
  */
 @Composable
 fun TransferSuccessScreen(
     transaksi: TransaksiResponse,
     onKembaliBeranda: () -> Unit,
 ) {
+    val adalahTopUp = transaksi.jenis.equals("TOPUP", ignoreCase = true)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -55,7 +57,7 @@ fun TransferSuccessScreen(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Check,
-                contentDescription = "Transfer Berhasil",
+                contentDescription = "Berhasil",
                 tint = DompetColors.GreenSuccess,
                 modifier = Modifier.size(46.dp),
             )
@@ -64,7 +66,7 @@ fun TransferSuccessScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Transfer Berhasil!",
+            text = if (adalahTopUp) "Top Up Berhasil!" else "Transfer Berhasil!",
             fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold,
             color = DompetColors.BlackText,
@@ -72,7 +74,11 @@ fun TransferSuccessScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Dana sudah terkirim secara aman\ndan tercatat di riwayat transaksimu.",
+            text = if (adalahTopUp) {
+                "Saldo rekening Anda sudah bertambah\ndan tercatat di riwayat transaksi."
+            } else {
+                "Dana sudah terkirim secara aman\ndan tercatat di riwayat transaksimu."
+            },
             fontSize = 14.sp,
             color = DompetColors.GreyText,
             textAlign = TextAlign.Center,
@@ -89,7 +95,10 @@ fun TransferSuccessScreen(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BarisDetail("Penerima", "${transaksi.namaPenerima} (${transaksi.emailPenerima})")
+                BarisDetail(
+                    label = if (adalahTopUp) "Rekening Tujuan" else "Penerima",
+                    nilai = "${transaksi.namaPenerima} (Rek. ${transaksi.nomorRekeningPenerima})",
+                )
                 BarisDetail("Nominal", RupiahFormatter.format(transaksi.jumlah))
                 BarisDetail("Status", transaksi.status)
                 if (!transaksi.catatan.isNullOrBlank()) {

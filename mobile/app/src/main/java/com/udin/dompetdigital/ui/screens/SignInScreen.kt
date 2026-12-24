@@ -48,6 +48,7 @@ fun SignInScreen(
     repository: DompetRepository,
     onLoginSukses: () -> Unit,
     onKeSignUp: () -> Unit,
+    onKeLupaPassword: () -> Unit,
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -158,7 +159,12 @@ fun SignInScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
+
+        DompetTextButton(
+            text = "Lupa Password? Kirim Link ke Email",
+            onClick = onKeLupaPassword,
+        )
 
         DompetTextButton(
             text = "Buat Akun Baru",

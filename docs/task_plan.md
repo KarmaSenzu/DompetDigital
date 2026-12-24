@@ -28,4 +28,4 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Backend Verifikasi Email: Link ganti password & ganti PIN via Gmail SMTP + tabel `token_verifikasi` (`V3`)
 - [x] Backend Midtrans Sandbox: Top Up khusus melalui Payment Gateway Midtrans Snap + Webhook SHA-512 idempoten (`V4`)
 - [x] Update `docs/api-contract.md` untuk Phase 2 + Verifikasi Email + Midtrans Sandbox
-- [ ] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Top Up Midtrans Snap, & Menu Ganti Password/PIN via Email
+- [x] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Top Up Midtrans Snap, & Menu Ganti Password/PIN via Email

@@ -3,6 +3,8 @@ package com.udin.dompetdigital.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.udin.dompetdigital.data.local.PenerimaFavoritManager
+import com.udin.dompetdigital.data.remote.RealtimeNotifikasiClient
 import com.udin.dompetdigital.data.remote.TopUpOrderResponse
 import com.udin.dompetdigital.data.remote.TransaksiResponse
 import com.udin.dompetdigital.data.repository.ApiResult
@@ -35,7 +38,9 @@ import com.udin.dompetdigital.ui.screens.TransferSuccessScreen
 import com.udin.dompetdigital.ui.screens.TransferTargetScreen
 import com.udin.dompetdigital.util.NotifikasiManager
 import com.udin.dompetdigital.util.RupiahFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 
 private object Rute {
@@ -64,6 +69,7 @@ fun DompetNavHost(
     repository: DompetRepository,
     favoritManager: PenerimaFavoritManager,
     notifikasiManager: NotifikasiManager,
+    realtimeNotifikasiClient: RealtimeNotifikasiClient,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -78,16 +84,59 @@ fun DompetNavHost(
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun keSignInBersih() {
+        realtimeNotifikasiClient.hentikan()
         notifikasiManager.resetSaatLogout()
         navController.navigate(Rute.SIGN_IN) {
             popUpTo(0) { inclusive = true }
         }
     }
 
+    fun mulaiStreamRealtimeJikaLogin() {
+        if (!repository.sudahLogin()) return
+        realtimeNotifikasiClient.pastikanTerhubung(
+            scope = scope,
+            onTransaksiMasuk = {
+                withContext(Dispatchers.Main) {
+                    repository.tandaiMutasiTerjadi()
+                    val resProfil = repository.ambilProfil(paksaRefresh = true)
+                    if (resProfil is ApiResult.SesiHabis) {
+                        keSignInBersih()
+                        return@withContext
+                    }
+                    when (val resRiwayat = repository.ambilRiwayat(page = 0, size = 10, paksaRefresh = true)) {
+                        is ApiResult.Sukses -> notifikasiManager.periksaTransaksiBaru(
+                            daftar = resRiwayat.data.data,
+                            dariRealtime = true,
+                        )
+                        ApiResult.SesiHabis -> keSignInBersih()
+                        is ApiResult.Gagal -> Unit
+                    }
+                }
+            },
+            onSesiHabis = {
+                withContext(Dispatchers.Main) {
+                    repository.logout()
+                    keSignInBersih()
+                }
+            },
+        )
+    }
+
     fun keHomeBersih() {
+        mulaiStreamRealtimeJikaLogin()
         refreshTrigger++
         navController.navigate(Rute.HOME) {
             popUpTo(0) { inclusive = true }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        mulaiStreamRealtimeJikaLogin()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            realtimeNotifikasiClient.hentikan()
         }
     }
 

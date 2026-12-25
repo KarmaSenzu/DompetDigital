@@ -39,7 +39,7 @@ class NotifikasiManager(private val context: Context) {
     private val _popupAktif = MutableStateFlow<PopupNotifikasi?>(null)
     val popupAktif: StateFlow<PopupNotifikasi?> = _popupAktif.asStateFlow()
 
-    private val _terakhirDibacaId = MutableStateFlow(prefs.getLong(KEY_LAST_READ_ID, 0L))
+    private val _terakhirDibacaId = MutableStateFlow(prefs.getLong(KEY_LAST_READ_ID, -1L))
     val terakhirDibacaId: StateFlow<Long> = _terakhirDibacaId.asStateFlow()
 
     init {
@@ -62,26 +62,42 @@ class NotifikasiManager(private val context: Context) {
     /**
      * Memeriksa apakah ada transaksi baru (misalnya dana transfer masuk dari user lain)
      * sejak pengecekan terakhir, lalu menampilkan popup banner dan notifikasi sistem.
+     * Parameter [dariRealtime] true menandakan panggilan dipicu langsung oleh push SSE server
+     * sehingga transaksi pertama akun baru sekalipun tetap memicu popup instan.
      */
-    fun periksaTransaksiBaru(daftar: List<RiwayatTransaksiResponse>) {
+    @Synchronized
+    fun periksaTransaksiBaru(
+        daftar: List<RiwayatTransaksiResponse>,
+        dariRealtime: Boolean = false,
+    ) {
         if (daftar.isEmpty()) return
         val idTerbaru = daftar.maxOf { it.id }
         val idTerakhirDiumumkan = prefs.getLong(KEY_LAST_ANNOUNCED_ID, 0L)
 
         if (idTerakhirDiumumkan == 0L) {
-            // Inisialisasi awal agar riwayat lama tidak membanjiri popup saat pertama kali masuk
-            prefs.edit().putLong(KEY_LAST_ANNOUNCED_ID, idTerbaru).apply()
-            if (_terakhirDibacaId.value == 0L) {
-                prefs.edit().putLong(KEY_LAST_READ_ID, idTerbaru).apply()
-                _terakhirDibacaId.value = idTerbaru
+            if (!dariRealtime) {
+                // Inisialisasi awal agar riwayat lama tidak membanjiri popup saat pertama kali masuk
+                prefs.edit().putLong(KEY_LAST_ANNOUNCED_ID, idTerbaru).apply()
+                if (_terakhirDibacaId.value < 0L) {
+                    prefs.edit().putLong(KEY_LAST_READ_ID, idTerbaru).apply()
+                    _terakhirDibacaId.value = idTerbaru
+                }
+                return
             }
+            if (_terakhirDibacaId.value < 0L) {
+                prefs.edit().putLong(KEY_LAST_READ_ID, 0L).apply()
+                _terakhirDibacaId.value = 0L
+            }
+        } else if (idTerbaru <= idTerakhirDiumumkan) {
             return
         }
 
-        if (idTerbaru <= idTerakhirDiumumkan) return
-
         prefs.edit().putLong(KEY_LAST_ANNOUNCED_ID, idTerbaru).apply()
-        val baruList = daftar.filter { it.id > idTerakhirDiumumkan }.sortedBy { it.id }
+        val baruList = if (idTerakhirDiumumkan == 0L) {
+            listOfNotNull(daftar.maxByOrNull { it.id })
+        } else {
+            daftar.filter { it.id > idTerakhirDiumumkan }.sortedBy { it.id }
+        }
         val transaksiTerbaru = baruList.lastOrNull() ?: return
 
         val adalahTopUp = transaksiTerbaru.jenis.equals("TOPUP", ignoreCase = true)
@@ -123,7 +139,7 @@ class NotifikasiManager(private val context: Context) {
 
     fun hitungBelumDibaca(daftar: List<RiwayatTransaksiResponse>): Int {
         val batas = _terakhirDibacaId.value
-        return if (batas == 0L) 0 else daftar.count { it.id > batas }
+        return if (batas < 0L) 0 else daftar.count { it.id > batas }
     }
 
     fun tandaiSemuaDibaca(daftar: List<RiwayatTransaksiResponse>) {
@@ -138,7 +154,7 @@ class NotifikasiManager(private val context: Context) {
 
     fun resetSaatLogout() {
         prefs.edit().clear().apply()
-        _terakhirDibacaId.value = 0L
+        _terakhirDibacaId.value = -1L
         _popupAktif.value = null
     }
 

@@ -48,10 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +73,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.udin.dompetdigital.R
 import com.udin.dompetdigital.data.local.PenerimaFavoritManager
 import com.udin.dompetdigital.data.remote.RiwayatTransaksiResponse
@@ -118,11 +123,14 @@ fun HomeScreen(
     val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var terakhirSinkronMs by remember { mutableLongStateOf(0L) }
 
     fun muatDataBeranda(paksaRefresh: Boolean = false, tampilkanIndikatorRefresh: Boolean = false) {
         if (profil == null) loadingAwal = true
         if (tampilkanIndikatorRefresh) sedangRefreshManual = true
         pesanError = null
+        terakhirSinkronMs = System.currentTimeMillis()
         scope.launch {
             when (val resProfil = repository.ambilProfil(paksaRefresh = paksaRefresh)) {
                 is ApiResult.Sukses -> Unit
@@ -158,6 +166,21 @@ fun HomeScreen(
 
     LaunchedEffect(refreshTrigger) {
         muatDataBeranda(paksaRefresh = false, tampilkanIndikatorRefresh = false)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val lewatJedaMinimal = (System.currentTimeMillis() - terakhirSinkronMs) > 2_000L
+                if (terakhirSinkronMs > 0L && lewatJedaMinimal) {
+                    muatDataBeranda(paksaRefresh = true, tampilkanIndikatorRefresh = false)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     Scaffold(

@@ -1,7 +1,7 @@
 package com.udin.dompetdigital;
 
 import com.jayway.jsonpath.JsonPath;
-import com.udin.dompetdigital.pembayaran.MidtransClient;
+import com.udin.dompetdigital.pembayaran.IpaymuClient;
 import com.udin.dompetdigital.pembayaran.PembayaranTopUpRepository;
 import com.udin.dompetdigital.transaksi.TransaksiRepository;
 import com.udin.dompetdigital.user.User;
@@ -22,10 +22,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import tools.jackson.databind.json.JsonMapper;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Properties;
+import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -43,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Integration test end-to-end dengan MockMvc, Spring Security, JwtFilter, dan database H2 in-memory.
- * JavaMailSender &amp; MidtransClient di-mock agar tidak menghubungi SMTP/Midtrans eksternal saat test.
+ * JavaMailSender &amp; IpaymuClient di-mock agar tidak menghubungi SMTP/iPaymu eksternal saat test.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,14 +69,14 @@ class DompetDigitalIntegrationTest {
     @Autowired
     private TokenVerifikasiRepository tokenVerifikasiRepository;
 
-    @Value("${midtrans.server-key}")
-    private String midtransServerKey;
+    @Value("${ipaymu.va}")
+    private String ipaymuVa;
 
     @MockitoBean
     private JavaMailSender javaMailSender;
 
     @MockitoBean
-    private MidtransClient midtransClient;
+    private IpaymuClient ipaymuClient;
 
     @BeforeEach
     void bersihkanData() {
@@ -79,15 +84,25 @@ class DompetDigitalIntegrationTest {
         transaksiRepository.deleteAll();
         pembayaranTopUpRepository.deleteAll();
         userRepository.deleteAll();
-        reset(javaMailSender, midtransClient);
+        reset(javaMailSender, ipaymuClient);
         when(javaMailSender.createMimeMessage())
                 .thenAnswer(inv -> new MimeMessage(Session.getInstance(new Properties())));
-        when(midtransClient.buatSnapTransaksi(anyString(), anyLong(), anyString(), anyString()))
+        when(ipaymuClient.buatDirectPayment(anyString(), anyLong(), anyString(), anyString(), anyString(), anyString()))
                 .thenAnswer(inv -> {
                     String orderId = inv.getArgument(0);
-                    return new MidtransClient.SnapOrder(
-                            "snap-" + orderId,
-                            "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-" + orderId
+                    String method = inv.getArgument(4);
+                    String channel = inv.getArgument(5);
+                    return new IpaymuClient.DirectPaymentOrder(
+                            "262659",
+                            "session-" + orderId,
+                            method.toUpperCase(),
+                            channel.toUpperCase(),
+                            "va".equals(method) ? "000067436230" : "000201010212DEMOQRIS",
+                            "VA " + channel.toUpperCase(),
+                            "qris".equals(method) ? "000201010212DEMOQRIS" : null,
+                            "qris".equals(method) ? "https://sandbox.ipaymu.com/qris-basic/demo" : null,
+                            null,
+                            "2026-12-25 16:22:41"
                     );
                 });
     }
@@ -163,7 +178,7 @@ class DompetDigitalIntegrationTest {
     }
 
     @Test
-    void alurMidtransTopUpWebhookPinCekRekeningTransferDanRiwayat_berhasilEndToEnd() throws Exception {
+    void alurIpaymuTopUpWebhookPinCekRekeningTransferDanRiwayat_berhasilEndToEnd() throws Exception {
         String tokenUdin = daftarDanLogin("Udin", "udin@example.com", "password123");
         String tokenBudi = daftarDanLogin("Budi", "budi@example.com", "password123");
 
@@ -178,68 +193,84 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.saldo").doesNotExist());
 
-        // 1. Buat order Top Up Midtrans -> status PENDING, saldo tetap 0.00
+        // 1. Buat order Top Up iPaymu Direct Payment (VA BNI) -> status PENDING, saldo tetap 0.00
         MvcResult hasilOrder = mockMvc.perform(post("/api/transaksi/topup")
                         .header("Authorization", "Bearer " + tokenUdin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "jumlah": 100000,
-                                  "catatan": "Top up awal"
+                                  "catatan": "Top up awal",
+                                  "metodePembayaran": "va",
+                                  "channelPembayaran": "bni"
                                 }
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.snapToken").exists())
-                .andExpect(jsonPath("$.redirectUrl").exists())
+                .andExpect(jsonPath("$.gatewayTransactionId").value("262659"))
+                .andExpect(jsonPath("$.channelPembayaran").value("BNI"))
+                .andExpect(jsonPath("$.kodePembayaran").value("000067436230"))
                 .andReturn();
 
         String orderId = JsonPath.read(hasilOrder.getResponse().getContentAsString(), "$.orderId");
         assertThat(userRepository.findByEmail("udin@example.com").orElseThrow().getSaldo())
                 .isEqualByComparingTo("0.00");
 
-        // 2. Webhook dengan signature palsu ditolak 401
-        mockMvc.perform(post("/api/webhooks/midtrans")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "order_id": "%s",
-                                  "status_code": "200",
-                                  "gross_amount": "100000.00",
-                                  "transaction_status": "settlement",
-                                  "fraud_status": "accept",
-                                  "payment_type": "bank_transfer",
-                                  "signature_key": "palsu"
-                                }
-                                """.formatted(orderId)))
+        // 2. Webhook iPaymu dengan X-Signature palsu ditolak 401
+        mockMvc.perform(post("/api/webhooks/ipaymu")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .header("X-Signature", "palsu")
+                        .param("trx_id", "262659")
+                        .param("sid", "session-" + orderId)
+                        .param("reference_id", orderId)
+                        .param("status_code", "1")
+                        .param("status", "berhasil")
+                        .param("via", "va")
+                        .param("channel", "bni")
+                        .param("sub_total", "100000.00"))
                 .andExpect(status().isUnauthorized());
 
         assertThat(userRepository.findByEmail("udin@example.com").orElseThrow().getSaldo())
                 .isEqualByComparingTo("0.00");
 
-        // 3. Webhook Midtrans dengan signature SHA-512 valid menambah saldo jadi 100.000
-        String validSignature = sha512(orderId + "200" + "100000.00" + midtransServerKey);
-        String webhookJson = """
-                {
-                  "order_id": "%s",
-                  "status_code": "200",
-                  "gross_amount": "100000.00",
-                  "transaction_status": "settlement",
-                  "fraud_status": "accept",
-                  "payment_type": "bank_transfer",
-                  "signature_key": "%s"
-                }
-                """.formatted(orderId, validSignature);
+        // 3. Webhook iPaymu dengan X-Signature HMAC-SHA256 valid menambah saldo jadi 100.000
+        TreeMap<String, Object> signedPayload = new TreeMap<>();
+        signedPayload.put("additional_info", List.of());
+        signedPayload.put("channel", "bni");
+        signedPayload.put("reference_id", orderId);
+        signedPayload.put("sid", "session-" + orderId);
+        signedPayload.put("status", "berhasil");
+        signedPayload.put("status_code", 1L);
+        signedPayload.put("sub_total", "100000.00");
+        signedPayload.put("trx_id", 262659L);
+        signedPayload.put("via", "va");
+        String validSignature = hmacSha256(JsonMapper.shared().writeValueAsString(signedPayload), ipaymuVa);
 
-        mockMvc.perform(post("/api/webhooks/midtrans")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(webhookJson))
+        mockMvc.perform(post("/api/webhooks/ipaymu")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .header("X-Signature", validSignature)
+                        .param("trx_id", "262659")
+                        .param("sid", "session-" + orderId)
+                        .param("reference_id", orderId)
+                        .param("status_code", "1")
+                        .param("status", "berhasil")
+                        .param("via", "va")
+                        .param("channel", "bni")
+                        .param("sub_total", "100000.00"))
                 .andExpect(status().isOk());
 
         // Webhook duplikat kedua kalinya tetap 200 OK tetapi saldo tidak boleh bertambah ganda
-        mockMvc.perform(post("/api/webhooks/midtrans")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(webhookJson))
+        mockMvc.perform(post("/api/webhooks/ipaymu")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .header("X-Signature", validSignature)
+                        .param("trx_id", "262659")
+                        .param("sid", "session-" + orderId)
+                        .param("reference_id", orderId)
+                        .param("status_code", "1")
+                        .param("status", "berhasil")
+                        .param("via", "va")
+                        .param("channel", "bni")
+                        .param("sub_total", "100000.00"))
                 .andExpect(status().isOk());
 
         assertThat(userRepository.findByEmail("udin@example.com").orElseThrow().getSaldo())
@@ -250,7 +281,7 @@ class DompetDigitalIntegrationTest {
                         .header("Authorization", "Bearer " + tokenUdin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("BERHASIL"))
-                .andExpect(jsonPath("$.metodePembayaran").value("bank_transfer"));
+                .andExpect(jsonPath("$.metodePembayaran").value("VA - BNI"));
 
         // 4. Transfer sebelum atur PIN harus ditolak 400
         mockMvc.perform(post("/api/transaksi/transfer")
@@ -421,8 +452,10 @@ class DompetDigitalIntegrationTest {
                 .andExpect(jsonPath("$.token").exists());
     }
 
-    private String sha512(String raw) throws Exception {
-        byte[] hash = MessageDigest.getInstance("SHA-512").digest(raw.getBytes(StandardCharsets.UTF_8));
+    private String hmacSha256(String data, String key) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] hash = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(hash);
     }
 

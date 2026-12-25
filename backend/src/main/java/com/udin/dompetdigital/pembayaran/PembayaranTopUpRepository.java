@@ -12,13 +12,17 @@ import java.util.Optional;
 
 /**
  * Repository JPA untuk tabel "pembayaran_topup".
- * Menyediakan query locking (FOR UPDATE) agar webhook duplikat dari Midtrans tidak pernah memproses saldo dua kali.
+ * Menyediakan query locking (FOR UPDATE) agar webhook duplikat dari iPaymu tidak pernah memproses saldo dua kali.
  */
 public interface PembayaranTopUpRepository extends JpaRepository<PembayaranTopUp, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM PembayaranTopUp p JOIN FETCH p.user WHERE p.orderId = :orderId")
     Optional<PembayaranTopUp> findByOrderIdForUpdate(@Param("orderId") String orderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM PembayaranTopUp p JOIN FETCH p.user WHERE p.gatewayTransactionId = :gatewayTransactionId")
+    Optional<PembayaranTopUp> findByGatewayTransactionIdForUpdate(@Param("gatewayTransactionId") String gatewayTransactionId);
 
     Optional<PembayaranTopUp> findByOrderIdAndUserId(String orderId, Long userId);
 

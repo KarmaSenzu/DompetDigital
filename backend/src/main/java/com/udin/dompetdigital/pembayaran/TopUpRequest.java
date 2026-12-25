@@ -9,8 +9,9 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * DTO permintaan membuat transaksi pembayaran Top Up melalui Midtrans Snap (POST /api/transaksi/topup).
- * Midtrans IDR mewajibkan nominal bulat Rupiah (tanpa sen), dibatasi Rp 10.000 s.d. Rp 10.000.000.
+ * DTO permintaan membuat transaksi Top Up melalui iPaymu Direct Payment (POST /api/transaksi/topup).
+ * User memilih nominal bulat Rupiah (Rp 10.000 s.d. Rp 10.000.000) beserta metode ("qris" atau "va")
+ * dan channel pembayaran ("qris", "bni", "mandiri", "cimb", atau "bag").
  */
 public record TopUpRequest(
         @NotNull(message = "Jumlah top up wajib diisi")
@@ -20,5 +21,16 @@ public record TopUpRequest(
         BigDecimal jumlah,
 
         @Size(max = 255, message = "Catatan maksimal 255 karakter")
-        String catatan
-) {}
+        String catatan,
+
+        @Size(max = 30, message = "Metode pembayaran maksimal 30 karakter")
+        String metodePembayaran,
+
+        @Size(max = 30, message = "Channel pembayaran maksimal 30 karakter")
+        String channelPembayaran
+) {
+    /** Konstruktor ringkas agar pemanggilan lama (jumlah, catatan) tetap kompatibel dengan default QRIS. */
+    public TopUpRequest(BigDecimal jumlah, String catatan) {
+        this(jumlah, catatan, null, null);
+    }
+}

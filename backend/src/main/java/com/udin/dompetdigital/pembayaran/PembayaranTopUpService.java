@@ -2,6 +2,8 @@ package com.udin.dompetdigital.pembayaran;
 
 import com.udin.dompetdigital.common.ApiException;
 import com.udin.dompetdigital.common.HalamanResponse;
+import com.udin.dompetdigital.notifikasi.NotifikasiEvent;
+import com.udin.dompetdigital.notifikasi.NotifikasiTransaksiEvent;
 import com.udin.dompetdigital.transaksi.JenisTransaksi;
 import com.udin.dompetdigital.transaksi.StatusTransaksi;
 import com.udin.dompetdigital.transaksi.Transaksi;
@@ -9,6 +11,7 @@ import com.udin.dompetdigital.transaksi.TransaksiRepository;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -57,6 +60,7 @@ public class PembayaranTopUpService {
     private final UserRepository userRepository;
     private final TransaksiRepository transaksiRepository;
     private final IpaymuClient ipaymuClient;
+    private final ApplicationEventPublisher eventPublisher;
     private final String ipaymuVa;
 
     public PembayaranTopUpService(
@@ -64,11 +68,13 @@ public class PembayaranTopUpService {
             UserRepository userRepository,
             TransaksiRepository transaksiRepository,
             IpaymuClient ipaymuClient,
+            ApplicationEventPublisher eventPublisher,
             @Value("${ipaymu.va:}") String ipaymuVa) {
         this.pembayaranRepository = pembayaranRepository;
         this.userRepository = userRepository;
         this.transaksiRepository = transaksiRepository;
         this.ipaymuClient = ipaymuClient;
+        this.eventPublisher = eventPublisher;
         this.ipaymuVa = ipaymuVa != null ? ipaymuVa.trim() : "";
     }
 
@@ -369,7 +375,18 @@ public class PembayaranTopUpService {
             ledger.setCatatan(order.getCatatan());
             ledger.setStatus(StatusTransaksi.BERHASIL);
             ledger.setReferensiOrderId(order.getOrderId());
-            transaksiRepository.save(ledger);
+            Transaksi ledgerTersimpan = transaksiRepository.save(ledger);
+            Long transaksiId = ledgerTersimpan != null ? ledgerTersimpan.getId() : ledger.getId();
+            eventPublisher.publishEvent(new NotifikasiTransaksiEvent(
+                    penerima.getId(),
+                    new NotifikasiEvent(
+                            "TOPUP_BERHASIL",
+                            "Top Up Berhasil!",
+                            "Top up saldo berhasil masuk",
+                            transaksiId,
+                            order.getJumlah()
+                    )
+            ));
             return;
         }
 

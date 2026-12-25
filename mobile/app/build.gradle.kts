@@ -1,8 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Baca BASE_URL kustom dari Gradle property (-Pdompetku.baseUrl=...) atau mobile/local.properties
+// agar build APK untuk HP fisik (domain Cloudflare) tidak perlu mengubah file tracked Git.
+val localProps = Properties().apply {
+    val fileProps = rootProject.file("local.properties")
+    if (fileProps.exists()) {
+        fileProps.inputStream().use { load(it) }
+    }
+}
+val rawBaseUrl = (project.findProperty("dompetku.baseUrl") as? String)
+    ?: localProps.getProperty("dompetku.baseUrl")
+    ?: "http://10.0.2.2:8080/"
+val baseUrlApi = if (rawBaseUrl.trim().endsWith("/")) rawBaseUrl.trim() else "${rawBaseUrl.trim()}/"
 
 android {
     namespace = "com.udin.dompetdigital"
@@ -17,8 +32,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Base URL backend untuk Android Emulator (10.0.2.2 -> localhost komputer host)
-        buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:8080/\"")
+        // Base URL backend (default 10.0.2.2 untuk emulator; override via mobile/local.properties untuk domain HP fisik)
+        buildConfigField("String", "BASE_URL", "\"$baseUrlApi\"")
     }
 
     buildTypes {

@@ -20,7 +20,36 @@ object ApiClient {
     val gson = Gson()
 
     fun buatService(tokenManager: TokenManager): ApiService {
-        val authInterceptor = Interceptor { chain ->
+        val client = OkHttpClient.Builder()
+            .addInterceptor(buatAuthInterceptor(tokenManager))
+            .addInterceptor(buatLoggingInterceptor())
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+
+        return Retrofit.Builder()
+            .baseUrl(BuildConfig.BASE_URL)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(ApiService::class.java)
+    }
+
+    /**
+     * OkHttpClient khusus Server-Sent Events (SSE): tanpa readTimeout agar koneksi panjang
+     * tetap hidup, serta memakai AuthInterceptor untuk menyisipkan JWT Bearer token.
+     */
+    fun buatSseHttpClient(tokenManager: TokenManager): OkHttpClient {
+        return OkHttpClient.Builder()
+            .addInterceptor(buatAuthInterceptor(tokenManager))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    private fun buatAuthInterceptor(tokenManager: TokenManager): Interceptor {
+        return Interceptor { chain ->
             val original = chain.request()
             val path = original.url.encodedPath
             val token = tokenManager.ambilToken()
@@ -34,8 +63,10 @@ object ApiClient {
             }
             chain.proceed(requestBaru)
         }
+    }
 
-        val logging = HttpLoggingInterceptor().apply {
+    private fun buatLoggingInterceptor(): HttpLoggingInterceptor {
+        return HttpLoggingInterceptor().apply {
             // Hanya aktifkan body logging di build DEBUG; redact Authorization agar token tidak tercetak ke Logcat
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BASIC
@@ -44,19 +75,5 @@ object ApiClient {
             }
             redactHeader("Authorization")
         }
-
-        val client = OkHttpClient.Builder()
-            .addInterceptor(authInterceptor)
-            .addInterceptor(logging)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
-
-        return Retrofit.Builder()
-            .baseUrl(BuildConfig.BASE_URL)
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(ApiService::class.java)
     }
 }

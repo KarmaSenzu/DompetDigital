@@ -1,6 +1,7 @@
 package com.udin.dompetdigital.pembayaran;
 
 import com.udin.dompetdigital.common.ApiException;
+import com.udin.dompetdigital.notifikasi.NotifikasiTransaksiEvent;
 import com.udin.dompetdigital.transaksi.Transaksi;
 import com.udin.dompetdigital.transaksi.TransaksiRepository;
 import com.udin.dompetdigital.user.User;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,6 +54,9 @@ class PembayaranTopUpServiceTest {
     @Mock
     private IpaymuClient ipaymuClient;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private PembayaranTopUpService service;
 
     @BeforeEach
@@ -61,6 +66,7 @@ class PembayaranTopUpServiceTest {
                 userRepository,
                 transaksiRepository,
                 ipaymuClient,
+                eventPublisher,
                 IPAYMU_VA
         );
     }
@@ -160,6 +166,7 @@ class PembayaranTopUpServiceTest {
         assertThat(order.getStatus()).isEqualTo(StatusPembayaranTopUp.BERHASIL);
         assertThat(order.getMetodePembayaran()).isEqualTo("VA - BNI");
         verify(transaksiRepository).save(any(Transaksi.class));
+        verify(eventPublisher).publishEvent(any(NotifikasiTransaksiEvent.class));
     }
 
     @Test

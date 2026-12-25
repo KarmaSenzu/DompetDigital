@@ -2,8 +2,11 @@ package com.udin.dompetdigital.transaksi;
 
 import com.udin.dompetdigital.common.ApiException;
 import com.udin.dompetdigital.common.HalamanResponse;
+import com.udin.dompetdigital.notifikasi.NotifikasiEvent;
+import com.udin.dompetdigital.notifikasi.NotifikasiTransaksiEvent;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -29,13 +32,16 @@ public class TransaksiService {
     private final UserRepository userRepository;
     private final TransaksiRepository transaksiRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TransaksiService(UserRepository userRepository,
                             TransaksiRepository transaksiRepository,
-                            PasswordEncoder passwordEncoder) {
+                            PasswordEncoder passwordEncoder,
+                            ApplicationEventPublisher eventPublisher) {
         this.userRepository = userRepository;
         this.transaksiRepository = transaksiRepository;
         this.passwordEncoder = passwordEncoder;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -106,6 +112,17 @@ public class TransaksiService {
         transaksi.setStatus(StatusTransaksi.BERHASIL);
 
         Transaksi tersimpan = transaksiRepository.save(transaksi);
+        Long transaksiId = tersimpan != null ? tersimpan.getId() : transaksi.getId();
+        eventPublisher.publishEvent(new NotifikasiTransaksiEvent(
+                penerima.getId(),
+                new NotifikasiEvent(
+                        "TRANSFER_MASUK",
+                        "Transfer Masuk!",
+                        "Kamu menerima dana dari " + pengirim.getNama(),
+                        transaksiId,
+                        tersimpan != null ? tersimpan.getJumlah() : jumlah
+                )
+        ));
         return TransaksiResponse.dari(tersimpan);
     }
 

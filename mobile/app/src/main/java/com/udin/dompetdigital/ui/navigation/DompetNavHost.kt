@@ -1,20 +1,29 @@
 package com.udin.dompetdigital.ui.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.udin.dompetdigital.data.local.PenerimaFavoritManager
+import com.udin.dompetdigital.data.remote.RealtimeNotifikasiClient
 import com.udin.dompetdigital.data.remote.TopUpOrderResponse
 import com.udin.dompetdigital.data.remote.TransaksiResponse
 import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
+import com.udin.dompetdigital.ui.components.DompetFloatingNotificationPopup
 import com.udin.dompetdigital.ui.screens.ForgotPasswordScreen
 import com.udin.dompetdigital.ui.screens.HomeScreen
 import com.udin.dompetdigital.ui.screens.OnboardingScreen
@@ -27,7 +36,11 @@ import com.udin.dompetdigital.ui.screens.TopUpScreen
 import com.udin.dompetdigital.ui.screens.TransferAmountScreen
 import com.udin.dompetdigital.ui.screens.TransferSuccessScreen
 import com.udin.dompetdigital.ui.screens.TransferTargetScreen
+import com.udin.dompetdigital.util.NotifikasiManager
+import com.udin.dompetdigital.util.RupiahFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 
 private object Rute {
@@ -55,9 +68,12 @@ private object Rute {
 fun DompetNavHost(
     repository: DompetRepository,
     favoritManager: PenerimaFavoritManager,
+    notifikasiManager: NotifikasiManager,
+    realtimeNotifikasiClient: RealtimeNotifikasiClient,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
+    val popupAktif by notifikasiManager.popupAktif.collectAsState()
 
     var nomorRekeningTerpilih by remember { mutableStateOf("") }
     var namaPenerimaTerpilih by remember { mutableStateOf("") }
@@ -68,22 +84,67 @@ fun DompetNavHost(
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun keSignInBersih() {
+        realtimeNotifikasiClient.hentikan()
+        notifikasiManager.resetSaatLogout()
         navController.navigate(Rute.SIGN_IN) {
             popUpTo(0) { inclusive = true }
         }
     }
 
+    fun mulaiStreamRealtimeJikaLogin() {
+        if (!repository.sudahLogin()) return
+        realtimeNotifikasiClient.pastikanTerhubung(
+            scope = scope,
+            onTransaksiMasuk = {
+                withContext(Dispatchers.Main) {
+                    repository.tandaiMutasiTerjadi()
+                    val resProfil = repository.ambilProfil(paksaRefresh = true)
+                    if (resProfil is ApiResult.SesiHabis) {
+                        keSignInBersih()
+                        return@withContext
+                    }
+                    when (val resRiwayat = repository.ambilRiwayat(page = 0, size = 10, paksaRefresh = true)) {
+                        is ApiResult.Sukses -> notifikasiManager.periksaTransaksiBaru(
+                            daftar = resRiwayat.data.data,
+                            dariRealtime = true,
+                        )
+                        ApiResult.SesiHabis -> keSignInBersih()
+                        is ApiResult.Gagal -> Unit
+                    }
+                }
+            },
+            onSesiHabis = {
+                withContext(Dispatchers.Main) {
+                    repository.logout()
+                    keSignInBersih()
+                }
+            },
+        )
+    }
+
     fun keHomeBersih() {
+        mulaiStreamRealtimeJikaLogin()
         refreshTrigger++
         navController.navigate(Rute.HOME) {
             popUpTo(0) { inclusive = true }
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = Rute.SPLASH,
-    ) {
+    LaunchedEffect(Unit) {
+        mulaiStreamRealtimeJikaLogin()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            realtimeNotifikasiClient.hentikan()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = Rute.SPLASH,
+        ) {
         composable(Rute.SPLASH) {
             SplashScreen(
                 sudahLogin = repository.sudahLogin(),
@@ -131,6 +192,7 @@ fun DompetNavHost(
             HomeScreen(
                 repository = repository,
                 favoritManager = favoritManager,
+                notifikasiManager = notifikasiManager,
                 refreshTrigger = refreshTrigger,
                 onKeTransfer = { nomorRekening, nama ->
                     nomorRekeningTerpilih = nomorRekening.orEmpty()
@@ -190,6 +252,15 @@ fun DompetNavHost(
                 TopUpCheckoutScreen(
                     repository = repository,
                     orderAwal = order,
+                    onPembayaranBerhasil = { orderSukses ->
+                        val jumlahText = RupiahFormatter.format(orderSukses.jumlah)
+                        val viaText = orderSukses.metodePembayaran ?: orderSukses.channelPembayaran ?: "iPaymu"
+                        notifikasiManager.tampilkanNotifikasiLangsung(
+                            judul = "Top Up Saldo Berhasil!",
+                            pesan = "+ $jumlahText telah ditambahkan ke rekeningmu via $viaText",
+                            positif = true,
+                        )
+                    },
                     onKembaliBeranda = { keHomeBersih() },
                     onKembali = { navController.popBackStack() },
                     onSesiHabis = { keSignInBersih() },
@@ -247,6 +318,11 @@ fun DompetNavHost(
                         when (hasil) {
                             is ApiResult.Sukses -> {
                                 transaksiTerakhirSukses = hasil.data
+                                notifikasiManager.tampilkanNotifikasiLangsung(
+                                    judul = "Transfer Berhasil!",
+                                    pesan = "${RupiahFormatter.format(hasil.data.jumlah)} terkirim ke ${hasil.data.namaPenerima}",
+                                    positif = false,
+                                )
                                 navController.navigate(Rute.TRANSFER_SUCCESS) {
                                     popUpTo(Rute.HOME)
                                 }
@@ -270,5 +346,12 @@ fun DompetNavHost(
                 )
             }
         }
+        }
+
+        DompetFloatingNotificationPopup(
+            popup = popupAktif,
+            onTutup = { notifikasiManager.tutupPopup() },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }

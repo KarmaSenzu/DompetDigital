@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 fun TopUpCheckoutScreen(
     repository: DompetRepository,
     orderAwal: TopUpOrderResponse,
+    onPembayaranBerhasil: (TopUpOrderResponse) -> Unit,
     onKembaliBeranda: () -> Unit,
     onKembali: () -> Unit,
     onSesiHabis: () -> Unit,
@@ -99,8 +100,19 @@ fun TopUpCheckoutScreen(
     val scope = rememberCoroutineScope()
 
     var order by remember(orderAwal.orderId) { mutableStateOf(orderAwal) }
+    var sudahBeritahuSukses by remember(orderAwal.orderId) {
+        mutableStateOf(orderAwal.status.equals("BERHASIL", ignoreCase = true))
+    }
     var loadingCek by remember { mutableStateOf(false) }
     var pesanError by remember { mutableStateOf<String?>(null) }
+
+    fun prosesUpdateOrder(orderBaru: TopUpOrderResponse) {
+        order = orderBaru
+        if (orderBaru.status.equals("BERHASIL", ignoreCase = true) && !sudahBeritahuSukses) {
+            sudahBeritahuSukses = true
+            onPembayaranBerhasil(orderBaru)
+        }
+    }
 
     fun salinTeks(label: String, isi: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -114,7 +126,7 @@ fun TopUpCheckoutScreen(
         if (!modeSunyi) pesanError = null
         scope.launch {
             when (val hasil = repository.cekStatusTopUp(order.orderId)) {
-                is ApiResult.Sukses -> order = hasil.data
+                is ApiResult.Sukses -> prosesUpdateOrder(hasil.data)
                 is ApiResult.Gagal -> if (!modeSunyi) pesanError = hasil.pesan
                 ApiResult.SesiHabis -> onSesiHabis()
             }
@@ -128,7 +140,7 @@ fun TopUpCheckoutScreen(
             delay(5000)
             if (order.status.equals("PENDING", ignoreCase = true)) {
                 when (val hasil = repository.cekStatusTopUp(order.orderId)) {
-                    is ApiResult.Sukses -> order = hasil.data
+                    is ApiResult.Sukses -> prosesUpdateOrder(hasil.data)
                     ApiResult.SesiHabis -> {
                         onSesiHabis()
                         break

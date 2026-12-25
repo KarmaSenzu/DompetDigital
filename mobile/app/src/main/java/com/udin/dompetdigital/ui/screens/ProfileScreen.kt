@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.udin.dompetdigital.data.remote.UserResponse
 import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
+import com.udin.dompetdigital.ui.components.LuxuryGoldSideOrnament
 import com.udin.dompetdigital.ui.theme.DompetColors
 import com.udin.dompetdigital.util.RupiahFormatter
 import kotlinx.coroutines.launch
@@ -70,12 +71,15 @@ fun ProfileScreen(
     var pesanError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LuxuryGoldSideOrnament(opasitas = 0.12f)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
         Text(
             text = "Profil Saya",
             fontSize = 20.sp,
@@ -284,6 +288,7 @@ fun ProfileScreen(
                     Text("Keluar Akun", fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
         }
     }
 }

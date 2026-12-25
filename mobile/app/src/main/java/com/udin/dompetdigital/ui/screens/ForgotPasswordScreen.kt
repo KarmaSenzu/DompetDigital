@@ -1,6 +1,7 @@
 package com.udin.dompetdigital.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,11 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -33,6 +36,7 @@ import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
 import com.udin.dompetdigital.ui.components.DompetFormInput
 import com.udin.dompetdigital.ui.components.DompetPrimaryButton
+import com.udin.dompetdigital.ui.components.LuxuryGoldSideOrnament
 import com.udin.dompetdigital.ui.theme.DompetColors
 import kotlinx.coroutines.launch
 
@@ -51,13 +55,20 @@ fun ForgotPasswordScreen(
     var fieldErrors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val scope = rememberCoroutineScope()
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DompetColors.LightBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .background(DompetColors.LightBackground),
     ) {
+        LuxuryGoldSideOrnament(opasitas = 0.14f)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onKembali) {
                 Icon(
@@ -95,6 +106,7 @@ fun ForgotPasswordScreen(
                     value = email,
                     onValueChange = { email = it },
                     placeholder = "contoh@gmail.com",
+                    leadingIcon = Icons.Outlined.Email,
                     keyboardType = KeyboardType.Email,
                     errorText = fieldErrors["email"],
                 )
@@ -144,6 +156,7 @@ fun ForgotPasswordScreen(
                     },
                 )
             }
+        }
         }
     }
 }

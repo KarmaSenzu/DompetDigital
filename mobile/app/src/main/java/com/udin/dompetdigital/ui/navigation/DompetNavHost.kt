@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.udin.dompetdigital.data.local.PenerimaFavoritManager
 import com.udin.dompetdigital.data.remote.TopUpOrderResponse
 import com.udin.dompetdigital.data.remote.TransaksiResponse
 import com.udin.dompetdigital.data.repository.ApiResult
@@ -47,11 +48,14 @@ private object Rute {
 
 /**
  * Pengatur navigasi antar layar Jetpack Compose.
- * Menjaga alur autentikasi, pengaturan PIN pertama kali, Top Up via Midtrans Snap,
+ * Menjaga alur autentikasi, pengaturan PIN pertama kali, Top Up via iPaymu Direct Payment (VA & QRIS),
  * serta transfer memakai Nomor Rekening + konfirmasi PIN 6-digit.
  */
 @Composable
-fun DompetNavHost(repository: DompetRepository) {
+fun DompetNavHost(
+    repository: DompetRepository,
+    favoritManager: PenerimaFavoritManager,
+) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
 
@@ -61,7 +65,6 @@ fun DompetNavHost(repository: DompetRepository) {
     var catatanTransferTerpilih by remember { mutableStateOf<String?>(null) }
     var transaksiTerakhirSukses by remember { mutableStateOf<TransaksiResponse?>(null) }
     var orderTopUpAktif by remember { mutableStateOf<TopUpOrderResponse?>(null) }
-    var bukaSnapOtomatis by remember { mutableStateOf(true) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun keSignInBersih() {
@@ -127,6 +130,7 @@ fun DompetNavHost(repository: DompetRepository) {
         composable(Rute.HOME) {
             HomeScreen(
                 repository = repository,
+                favoritManager = favoritManager,
                 refreshTrigger = refreshTrigger,
                 onKeTransfer = { nomorRekening, nama ->
                     nomorRekeningTerpilih = nomorRekening.orEmpty()
@@ -172,9 +176,8 @@ fun DompetNavHost(repository: DompetRepository) {
             TopUpScreen(
                 repository = repository,
                 onKembali = { navController.popBackStack() },
-                onOrderDibuat = { order, bukaOtomatis ->
+                onOrderDibuat = { order ->
                     orderTopUpAktif = order
-                    bukaSnapOtomatis = bukaOtomatis
                     navController.navigate(Rute.TOP_UP_CHECKOUT)
                 },
                 onSesiHabis = { keSignInBersih() },
@@ -187,7 +190,6 @@ fun DompetNavHost(repository: DompetRepository) {
                 TopUpCheckoutScreen(
                     repository = repository,
                     orderAwal = order,
-                    bukaOtomatisSaatMasuk = bukaSnapOtomatis,
                     onKembaliBeranda = { keHomeBersih() },
                     onKembali = { navController.popBackStack() },
                     onSesiHabis = { keSignInBersih() },
@@ -198,6 +200,7 @@ fun DompetNavHost(repository: DompetRepository) {
         composable(Rute.TRANSFER_TARGET) {
             TransferTargetScreen(
                 repository = repository,
+                favoritManager = favoritManager,
                 nomorRekeningAwal = nomorRekeningTerpilih,
                 onKembali = { navController.popBackStack() },
                 onLanjutNominal = { nomorRekening, namaPenerima ->

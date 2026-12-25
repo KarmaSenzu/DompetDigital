@@ -18,6 +18,9 @@ import com.udin.dompetdigital.data.remote.TopUpRequest
 import com.udin.dompetdigital.data.remote.TransaksiResponse
 import com.udin.dompetdigital.data.remote.TransferRequest
 import com.udin.dompetdigital.data.remote.UserResponse
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import retrofit2.Response
 import java.io.IOException
 import java.math.BigDecimal
@@ -36,19 +39,60 @@ sealed interface ApiResult<out T> {
 }
 
 /**
- * Repository tunggal penghubung antara UI Jetpack Compose dengan REST API (ApiService) & TokenManager.
- * Memastikan aturan di docs/api-contract.md terpenuhi, termasuk penanganan 401 dengan body kosong
- * pada endpoint terproteksi agar aplikasi tidak crash saat parsing JSON error.
+ * Repository tunggal (Single Source of Truth) penghubung antara UI Jetpack Compose dengan REST API
+ * dan TokenManager. Menyimpan cache in-memory berbasis StateFlow (SWR TTL 30 detik + invalidasi mutasi)
+ * agar perpindahan tab Beranda/Riwayat/Profil & layar lain terasa instan tanpa loading berulang.
  */
 class DompetRepository(
     private val apiService: ApiService,
     private val tokenManager: TokenManager,
 ) {
 
+    private val _profilState = MutableStateFlow<UserResponse?>(null)
+    val profilState: StateFlow<UserResponse?> = _profilState.asStateFlow()
+
+    private val _riwayatState = MutableStateFlow<List<RiwayatTransaksiResponse>>(emptyList())
+    val riwayatState: StateFlow<List<RiwayatTransaksiResponse>> = _riwayatState.asStateFlow()
+
+    private val _riwayatHalamanSaatIni = MutableStateFlow(0)
+    val riwayatHalamanSaatIni: StateFlow<Int> = _riwayatHalamanSaatIni.asStateFlow()
+
+    private val _riwayatAdaBerikutnya = MutableStateFlow(false)
+    val riwayatAdaBerikutnya: StateFlow<Boolean> = _riwayatAdaBerikutnya.asStateFlow()
+
+    private val _orderPendingState = MutableStateFlow<List<TopUpOrderResponse>>(emptyList())
+    val orderPendingState: StateFlow<List<TopUpOrderResponse>> = _orderPendingState.asStateFlow()
+
+    private var waktuProfilMs: Long = 0L
+    private var waktuRiwayatMs: Long = 0L
+    private var waktuOrderMs: Long = 0L
+
     fun sudahLogin(): Boolean = !tokenManager.ambilToken().isNullOrBlank()
 
     fun logout() {
         tokenManager.hapusToken()
+        bersihkanCache()
+    }
+
+    /** Menghapus seluruh cache in-memory saat logout, ganti akun, atau 401 SesiHabis. */
+    private fun bersihkanCache() {
+        _profilState.value = null
+        _riwayatState.value = emptyList()
+        _riwayatHalamanSaatIni.value = 0
+        _riwayatAdaBerikutnya.value = false
+        _orderPendingState.value = emptyList()
+        tandaiMutasiTerjadi()
+    }
+
+    /** Menandai data perlu disinkronkan di background pada pembacaan berikutnya tanpa menghapus UI lama. */
+    fun tandaiMutasiTerjadi() {
+        waktuProfilMs = 0L
+        waktuRiwayatMs = 0L
+        waktuOrderMs = 0L
+    }
+
+    private fun masihSegar(terakhirDiambilMs: Long): Boolean {
+        return terakhirDiambilMs > 0L && (System.currentTimeMillis() - terakhirDiambilMs) < CACHE_TTL_MS
     }
 
     suspend fun register(nama: String, email: String, password: String): ApiResult<RegisterResponse> {
@@ -60,6 +104,7 @@ class DompetRepository(
     suspend fun login(email: String, password: String): ApiResult<Unit> {
         return when (val hasil = eksekusiPublik { apiService.login(LoginRequest(email, password)) }) {
             is ApiResult.Sukses -> {
+                bersihkanCache()
                 tokenManager.simpanToken(hasil.data.token)
                 ApiResult.Sukses(Unit)
             }
@@ -72,16 +117,31 @@ class DompetRepository(
         apiService.lupaPassword(LupaPasswordRequest(email = email))
     }
 
-    suspend fun ambilProfil(): ApiResult<UserResponse> = eksekusiTerproteksi {
-        apiService.profilSaya()
+    suspend fun ambilProfil(paksaRefresh: Boolean = false): ApiResult<UserResponse> {
+        val cache = _profilState.value
+        if (!paksaRefresh && cache != null && masihSegar(waktuProfilMs)) {
+            return ApiResult.Sukses(cache)
+        }
+
+        val hasil = eksekusiTerproteksi { apiService.profilSaya() }
+        if (hasil is ApiResult.Sukses) {
+            _profilState.value = hasil.data
+            waktuProfilMs = System.currentTimeMillis()
+        }
+        return hasil
     }
 
     suspend fun cekRekening(nomor: String): ApiResult<CekRekeningResponse> = eksekusiTerproteksi {
         apiService.cekRekening(nomor.trim())
     }
 
-    suspend fun aturPinPertama(pin: String): ApiResult<PesanResponse> = eksekusiTerproteksi {
-        apiService.aturPinPertama(AturPinRequest(pin))
+    suspend fun aturPinPertama(pin: String): ApiResult<PesanResponse> {
+        val hasil = eksekusiTerproteksi { apiService.aturPinPertama(AturPinRequest(pin)) }
+        if (hasil is ApiResult.Sukses) {
+            _profilState.value = _profilState.value?.copy(sudahAturPin = true)
+            waktuProfilMs = 0L
+        }
+        return hasil
     }
 
     suspend fun mintaGantiPin(): ApiResult<PesanResponse> = eksekusiTerproteksi {
@@ -102,13 +162,30 @@ class DompetRepository(
             val response = apiService.transfer(TransferRequest(nomorRekeningPenerima, jumlah, catatan, pin))
             val body = response.body()
             if (response.isSuccessful && body != null) {
+                // Write-through ke cache agar Beranda langsung akurat sebelum sync background selesai
+                _profilState.value = _profilState.value?.let { profil ->
+                    profil.copy(saldo = profil.saldo.subtract(jumlah))
+                }
+                val itemBaru = RiwayatTransaksiResponse(
+                    id = body.id,
+                    jenis = body.jenis,
+                    arah = "KELUAR",
+                    nomorRekeningPengirim = body.nomorRekeningPengirim,
+                    namaPengirim = body.namaPengirim,
+                    nomorRekeningPenerima = body.nomorRekeningPenerima,
+                    namaPenerima = body.namaPenerima,
+                    jumlah = body.jumlah,
+                    catatan = body.catatan,
+                    status = body.status,
+                    dibuatPada = body.dibuatPada,
+                )
+                _riwayatState.value = listOf(itemBaru) + _riwayatState.value.filterNot { it.id == itemBaru.id }
+                tandaiMutasiTerjadi()
                 ApiResult.Sukses(body)
             } else if (response.code() == 401) {
-                // Khusus endpoint transfer: 401 bisa berarti "PIN transaksi salah" (body JSON ApiError)
-                // atau JWT expired (body kosong). Jangan hapus token jika pesan berasal dari PIN salah.
                 val raw = response.errorBody()?.string().orEmpty()
                 if (raw.isBlank()) {
-                    tokenManager.hapusToken()
+                    logout()
                     ApiResult.SesiHabis
                 } else {
                     parseRawError(raw, 401)
@@ -123,25 +200,106 @@ class DompetRepository(
         }
     }
 
-    suspend fun buatOrderTopUp(jumlah: BigDecimal, catatan: String?): ApiResult<TopUpOrderResponse> =
-        eksekusiTerproteksi {
-            apiService.buatOrderTopUp(TopUpRequest(jumlah = jumlah, catatan = catatan))
+    suspend fun buatOrderTopUp(
+        jumlah: BigDecimal,
+        catatan: String?,
+        metodePembayaran: String,
+        channelPembayaran: String,
+    ): ApiResult<TopUpOrderResponse> {
+        val hasil = eksekusiTerproteksi {
+            apiService.buatOrderTopUp(
+                TopUpRequest(
+                    jumlah = jumlah,
+                    catatan = catatan,
+                    metodePembayaran = metodePembayaran,
+                    channelPembayaran = channelPembayaran,
+                )
+            )
+        }
+        if (hasil is ApiResult.Sukses) {
+            val baru = hasil.data
+            _orderPendingState.value = listOf(baru) + _orderPendingState.value.filterNot { it.orderId == baru.orderId }
+            waktuOrderMs = System.currentTimeMillis()
+        }
+        return hasil
+    }
+
+    suspend fun daftarOrderTopUp(
+        page: Int = 0,
+        size: Int = 10,
+        paksaRefresh: Boolean = false,
+    ): ApiResult<HalamanResponse<TopUpOrderResponse>> {
+        if (page == 0 && !paksaRefresh && masihSegar(waktuOrderMs)) {
+            val cached = _orderPendingState.value
+            return ApiResult.Sukses(
+                HalamanResponse(
+                    data = cached,
+                    halaman = 0,
+                    ukuran = size,
+                    totalData = cached.size.toLong(),
+                    totalHalaman = 1,
+                    adaBerikutnya = false,
+                )
+            )
         }
 
-    suspend fun daftarOrderTopUp(page: Int = 0, size: Int = 10): ApiResult<HalamanResponse<TopUpOrderResponse>> =
-        eksekusiTerproteksi {
-            apiService.daftarOrderTopUp(page = page, size = size)
+        val hasil = eksekusiTerproteksi { apiService.daftarOrderTopUp(page = page, size = size) }
+        if (hasil is ApiResult.Sukses && page == 0) {
+            _orderPendingState.value = hasil.data.data.filter { it.status.equals("PENDING", ignoreCase = true) }
+            waktuOrderMs = System.currentTimeMillis()
+        }
+        return hasil
+    }
+
+    suspend fun cekStatusTopUp(orderId: String): ApiResult<TopUpOrderResponse> {
+        val hasil = eksekusiTerproteksi { apiService.cekStatusTopUp(orderId) }
+        if (hasil is ApiResult.Sukses) {
+            val order = hasil.data
+            if (!order.status.equals("PENDING", ignoreCase = true)) {
+                _orderPendingState.value = _orderPendingState.value.filterNot { it.orderId == order.orderId }
+                if (order.status.equals("BERHASIL", ignoreCase = true)) {
+                    tandaiMutasiTerjadi()
+                }
+            }
+        }
+        return hasil
+    }
+
+    suspend fun ambilRiwayat(
+        page: Int,
+        size: Int = 10,
+        paksaRefresh: Boolean = false,
+    ): ApiResult<HalamanResponse<RiwayatTransaksiResponse>> {
+        val cache = _riwayatState.value
+        if (page == 0 && !paksaRefresh && cache.isNotEmpty() && masihSegar(waktuRiwayatMs)) {
+            return ApiResult.Sukses(
+                HalamanResponse(
+                    data = cache,
+                    halaman = _riwayatHalamanSaatIni.value,
+                    ukuran = size,
+                    totalData = cache.size.toLong(),
+                    totalHalaman = _riwayatHalamanSaatIni.value + if (_riwayatAdaBerikutnya.value) 2 else 1,
+                    adaBerikutnya = _riwayatAdaBerikutnya.value,
+                )
+            )
         }
 
-    suspend fun cekStatusTopUp(orderId: String): ApiResult<TopUpOrderResponse> =
-        eksekusiTerproteksi {
-            apiService.cekStatusTopUp(orderId)
+        val hasil = eksekusiTerproteksi { apiService.riwayatTransaksi(page = page, size = size) }
+        if (hasil is ApiResult.Sukses) {
+            val halaman = hasil.data
+            if (page == 0) {
+                _riwayatState.value = halaman.data
+                waktuRiwayatMs = System.currentTimeMillis()
+            } else {
+                val idsLama = _riwayatState.value.map { it.id }.toSet()
+                val tambahan = halaman.data.filterNot { idsLama.contains(it.id) }
+                _riwayatState.value = _riwayatState.value + tambahan
+            }
+            _riwayatHalamanSaatIni.value = halaman.halaman
+            _riwayatAdaBerikutnya.value = halaman.adaBerikutnya
         }
-
-    suspend fun ambilRiwayat(page: Int, size: Int = 10): ApiResult<HalamanResponse<RiwayatTransaksiResponse>> =
-        eksekusiTerproteksi {
-            apiService.riwayatTransaksi(page = page, size = size)
-        }
+        return hasil
+    }
 
     private suspend fun <T> eksekusiPublik(call: suspend () -> Response<T>): ApiResult<T> {
         return try {
@@ -163,7 +321,7 @@ class DompetRepository(
         return try {
             val response = call()
             if (response.code() == 401) {
-                tokenManager.hapusToken()
+                logout()
                 return ApiResult.SesiHabis
             }
             val body = response.body()
@@ -191,11 +349,17 @@ class DompetRepository(
         return try {
             val error = ApiClient.gson.fromJson(raw, ApiError::class.java)
             ApiResult.Gagal(
-                pesan = error?.pesan?.ifBlank { "Permintaan gagal" } ?: "Permintaan gagal",
+                pesan = error?.pesan ?: "Permintaan gagal (kode $statusCode)",
                 fieldErrors = error?.errors ?: emptyMap(),
             )
         } catch (_: Exception) {
             ApiResult.Gagal("Permintaan gagal (kode $statusCode)")
         }
+    }
+
+    companion object {
+        // Soft TTL 30 detik (Stale-While-Revalidate): pindah tab instan tanpa request berulang,
+        // kecuali setelah mutasi (Transfer/Top Up/Atur PIN) atau saat user Pull-to-Refresh manual.
+        private const val CACHE_TTL_MS = 30_000L
     }
 }

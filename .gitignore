@@ -34,6 +34,7 @@ build/
 
 ### Android / Mobile (Kotlin) ###
 mobile/.gradle/
+mobile/.kotlin/
 mobile/**/build/
 mobile/local.properties
 *.apk

@@ -29,3 +29,4 @@ Membangun aplikasi **Dompet Digital Full Stack** berstandar portofolio perbankan
 - [x] Migrasi Payment Gateway ke iPaymu Sandbox Direct Payment (Bank Virtual Account & QRIS in-app + Webhook `X-Signature` HMAC-SHA256, `V5`)
 - [x] Update `docs/api-contract.md` & `docs/architecture.md` untuk iPaymu Direct Payment (VA & QRIS)
 - [x] Mobile Phase 2: Nomor Rekening, Layar PIN 6-digit, Cek Rekening, Pemilih Bank VA & QRIS iPaymu in-app, & Menu Ganti Password/PIN via Email
+- [x] Polish Portofolio: UI `DompetKu` Navy-Gold, Cache `StateFlow` + SWR + `SaveableStateHolder`, `README.md` lengkap + Screenshot UI, & GitHub Actions CI (`ci.yml`)

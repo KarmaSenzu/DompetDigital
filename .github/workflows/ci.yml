@@ -1,0 +1,44 @@
+name: CI - Backend & Mobile Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend-test:
+    name: Backend Unit & Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Run Maven Tests
+        working-directory: backend
+        run: chmod +x mvnw && ./mvnw -B test
+
+  mobile-build:
+    name: Android Unit Test & Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Run Android Unit Tests & Assemble Debug APK
+        working-directory: mobile
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon

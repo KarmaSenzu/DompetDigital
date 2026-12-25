@@ -1,15 +1,25 @@
+name: dompetku
+
 services:
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: dompet-digital-backend
+    image: dompetku/backend-api:1.0.0
+    container_name: dompetku-backend
     ports:
       - "8080:8080"
-    # Memuat kredensial DB & JWT dari backend/.env (di server produksi, file .env dibuat langsung di server)
+    # Memuat kredensial DB, JWT, SMTP, & iPaymu dari backend/.env secara raw (tanpa interpolasi karakter '$')
     env_file:
-      - ./backend/.env
+      - path: ./backend/.env
+        format: raw
     environment:
       # Matikan log SQL di container produksi agar log bersih dan performa lebih baik
       JPA_SHOW_SQL: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/verifikasi/topup-selesai || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     restart: unless-stopped

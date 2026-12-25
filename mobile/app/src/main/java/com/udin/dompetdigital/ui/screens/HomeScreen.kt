@@ -33,12 +33,13 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,9 +79,11 @@ import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
 import com.udin.dompetdigital.ui.components.BankShaWalletCard
 import com.udin.dompetdigital.ui.components.DompetNavyCurvedHeader
+import com.udin.dompetdigital.ui.components.DompetNotifikasiPopupDialog
 import com.udin.dompetdigital.ui.components.QuickServiceButton
 import com.udin.dompetdigital.ui.components.TransactionItemRow
 import com.udin.dompetdigital.ui.theme.DompetColors
+import com.udin.dompetdigital.util.NotifikasiManager
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
@@ -94,6 +97,7 @@ import java.math.BigDecimal
 fun HomeScreen(
     repository: DompetRepository,
     favoritManager: PenerimaFavoritManager,
+    notifikasiManager: NotifikasiManager,
     refreshTrigger: Int,
     onKeTransfer: (nomorRekeningAwal: String?, namaAwal: String?) -> Unit,
     onKeTopUp: () -> Unit,
@@ -103,6 +107,10 @@ fun HomeScreen(
     var tabAktif by remember { mutableIntStateOf(0) }
     val profil by repository.profilState.collectAsState()
     val transaksiTerbaru by repository.riwayatState.collectAsState()
+    val terakhirDibacaId by notifikasiManager.terakhirDibacaId.collectAsState()
+    val jumlahBelumDibaca = remember(transaksiTerbaru, terakhirDibacaId) {
+        notifikasiManager.hitungBelumDibaca(transaksiTerbaru)
+    }
     var sedangRefreshManual by remember { mutableStateOf(false) }
     var loadingAwal by remember { mutableStateOf(profil == null) }
     var pesanError by remember { mutableStateOf<String?>(null) }
@@ -126,7 +134,7 @@ fun HomeScreen(
             }
 
             when (val resRiwayat = repository.ambilRiwayat(page = 0, size = 10, paksaRefresh = paksaRefresh)) {
-                is ApiResult.Sukses -> Unit
+                is ApiResult.Sukses -> notifikasiManager.periksaTransaksiBaru(resRiwayat.data.data)
                 is ApiResult.Gagal -> if (pesanError == null && (transaksiTerbaru.isEmpty() || tampilkanIndikatorRefresh)) {
                     pesanError = resRiwayat.pesan
                 }
@@ -171,6 +179,7 @@ fun HomeScreen(
                     favoritManager = favoritManager,
                     loadingAwal = loadingAwal && profil == null,
                     sedangRefreshManual = sedangRefreshManual,
+                    jumlahNotifBelumDibaca = jumlahBelumDibaca,
                     pesanError = pesanError,
                     onRefresh = { muatDataBeranda(paksaRefresh = true, tampilkanIndikatorRefresh = true) },
                     onBukaNotifikasi = { tampilNotifikasi = true },
@@ -207,40 +216,12 @@ fun HomeScreen(
     }
 
     if (tampilNotifikasi) {
-        ModalBottomSheet(
-            onDismissRequest = { tampilNotifikasi = false },
-            containerColor = DompetColors.White,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 28.dp),
-            ) {
-                Text(
-                    text = "Aktivitas Terbaru",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DompetColors.BlackText,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                if (transaksiTerbaru.isEmpty()) {
-                    Text(
-                        text = "Belum ada notifikasi transaksi baru.",
-                        fontSize = 13.sp,
-                        color = DompetColors.GreyText,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                } else {
-                    transaksiTerbaru.take(4).forEachIndexed { idx, item ->
-                        TransactionItemRow(item = item)
-                        if (idx < transaksiTerbaru.take(4).lastIndex) {
-                            HorizontalDivider(color = DompetColors.BorderSubtle)
-                        }
-                    }
-                }
-            }
-        }
+        DompetNotifikasiPopupDialog(
+            daftarTransaksi = transaksiTerbaru,
+            terakhirDibacaId = terakhirDibacaId,
+            onTandaiSemuaDibaca = { notifikasiManager.tandaiSemuaDibaca(transaksiTerbaru) },
+            onTutup = { tampilNotifikasi = false },
+        )
     }
 }
 
@@ -339,6 +320,7 @@ private fun BerandaTab(
     favoritManager: PenerimaFavoritManager,
     loadingAwal: Boolean,
     sedangRefreshManual: Boolean,
+    jumlahNotifBelumDibaca: Int,
     pesanError: String?,
     onRefresh: () -> Unit,
     onBukaNotifikasi: () -> Unit,
@@ -433,11 +415,32 @@ private fun BerandaTab(
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = onBukaNotifikasi) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Notifications,
-                                        contentDescription = "Notifikasi",
-                                        tint = DompetColors.White,
-                                    )
+                                    if (jumlahNotifBelumDibaca > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = DompetColors.GoldPrimary) {
+                                                    Text(
+                                                        text = if (jumlahNotifBelumDibaca > 9) "9+" else jumlahNotifBelumDibaca.toString(),
+                                                        color = DompetColors.White,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Notifications,
+                                                contentDescription = "Notifikasi",
+                                                tint = DompetColors.White,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Notifications,
+                                            contentDescription = "Notifikasi",
+                                            tint = DompetColors.White,
+                                        )
+                                    }
                                 }
                                 IconButton(onClick = onRefresh) {
                                     Icon(

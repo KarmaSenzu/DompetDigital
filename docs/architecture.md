@@ -18,7 +18,7 @@ com.udin.dompetdigital/
 ├── auth/         # AuthController, RegisterRequest, LoginRequest
 ├── user/         # User, UserRepository, UserController, UserResponse, CekRekeningResponse, AturPinRequest
 ├── transaksi/    # Transaksi, JenisTransaksi, StatusTransaksi, TransaksiRepository, TransaksiService, TransaksiController, TransferRequest, TransaksiResponse, RiwayatTransaksiResponse
-├── pembayaran/   # PembayaranTopUp, StatusPembayaranTopUp, PembayaranTopUpRepository, MidtransClient, PembayaranTopUpService, PembayaranTopUpController, MidtransWebhookController, DTO TopUp & Webhook
+├── pembayaran/   # PembayaranTopUp, StatusPembayaranTopUp, PembayaranTopUpRepository, IpaymuClient, PembayaranTopUpService, PembayaranTopUpController, IpaymuWebhookController, TopUpRequest, TopUpOrderResponse
 ├── verifikasi/   # TokenVerifikasi, JenisTokenVerifikasi, TokenVerifikasiRepository, EmailService, VerifikasiService, VerifikasiWebController, DTO verifikasi
 └── common/       # ApiException, ApiError, HalamanResponse, GlobalExceptionHandler (@RestControllerAdvice)
 ```

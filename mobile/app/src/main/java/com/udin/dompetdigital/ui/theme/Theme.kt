@@ -11,28 +11,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Palet warna aplikasi Dompet Digital mengacu langsung ke referensi UI Bank Sha.
- * Dipakai di seluruh komponen dan layar Jetpack Compose agar tampilan konsisten.
+ * Palet warna mewah Navy-Gold ("DompetKu") sesuai mockup UI final.
+ * Navy dalam (#091936 - #112A56) berpadu dengan aksen emas (#DFB145 - #F3CE68) dan latar bersih (#F5F7FA).
  */
 object DompetColors {
     val White = Color(0xFFFFFFFF)
-    val BlackText = Color(0xFF14193F)
-    val GreyText = Color(0xFFA4A8AE)
-    val LightBackground = Color(0xFFF6F8FB)
-    val DarkBackground = Color(0xFF020518)
-    val BlueAccent = Color(0xFF53C1F9)
-    val BorderFocus = Color(0xFF3783FB)
-    val BorderSubtle = Color(0xFFEFEEF1)
-    val PurplePrimary = Color(0xFF5142E6)
+    val BlackText = Color(0xFF0E1D3A)
+    val GreyText = Color(0xFF7B879B)
+    val LightBackground = Color(0xFFF5F7FA)
+
+    // Palet utama DompetKu Luxury Navy & Gold
+    val NavyDark = Color(0xFF081733)
+    val NavyPrimary = Color(0xFF0E234A)
+    val NavyCard = Color(0xFF132D5E)
+    val GoldPrimary = Color(0xFFDAB046)
+    val GoldBright = Color(0xFFF4CF6B)
+    val GoldDark = Color(0xFFA77E20)
+    val GoldSoftBg = Color(0xFFFFF8E7)
+
+    // Alias kompatibilitas untuk layar lain agar konsisten dengan tema Navy-Gold
+    val DarkBackground = NavyDark
+    val BlueAccent = GoldBright
+    val BorderFocus = GoldPrimary
+    val BorderSubtle = Color(0xFFE7ECF3)
+    val PurplePrimary = GoldPrimary
     val GreenSuccess = Color(0xFF22B07D)
     val RedError = Color(0xFFFF2566)
-    val NumberButtonDark = Color(0xFF1A1D2E)
+    val NumberButtonDark = Color(0xFF122852)
 }
 
 private val LightColors = lightColorScheme(
-    primary = DompetColors.PurplePrimary,
+    primary = DompetColors.GoldPrimary,
     onPrimary = DompetColors.White,
-    secondary = DompetColors.BlueAccent,
+    secondary = DompetColors.NavyPrimary,
     background = DompetColors.LightBackground,
     onBackground = DompetColors.BlackText,
     surface = DompetColors.White,

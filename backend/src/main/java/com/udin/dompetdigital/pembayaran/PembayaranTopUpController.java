@@ -14,9 +14,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controller endpoint Top Up melalui Payment Gateway Midtrans (/api/transaksi/topup/**).
+ * Controller endpoint Top Up melalui Payment Gateway iPaymu (/api/transaksi/topup/**).
  * Wajib membawa Bearer token JWT. Saldo tidak langsung bertambah dari request ini,
- * melainkan setelah pembayaran diselesaikan di Midtrans Snap dan terverifikasi.
+ * melainkan setelah pembayaran diselesaikan di iPaymu dan terverifikasi.
  */
 @RestController
 @RequestMapping("/api/transaksi/topup")
@@ -30,7 +30,8 @@ public class PembayaranTopUpController {
 
     /**
      * Endpoint POST /api/transaksi/topup.
-     * Membuat order pembayaran baru di Midtrans Snap dan mengembalikan snapToken &amp; redirectUrl (201 Created).
+     * Membuat transaksi iPaymu Direct Payment (Virtual Account atau QRIS) dan mengembalikan
+     * nomor VA / string QRIS serta TransactionId iPaymu (201 Created).
      */
     @PostMapping
     public ResponseEntity<TopUpOrderResponse> buatOrder(Authentication authentication,
@@ -53,7 +54,7 @@ public class PembayaranTopUpController {
 
     /**
      * Endpoint GET /api/transaksi/topup/{orderId}.
-     * Mengecek &amp; menyinkronkan status order Top Up milik user ke server Midtrans Sandbox.
+     * Mengecek &amp; menyinkronkan status order Top Up milik user ke server iPaymu Sandbox.
      */
     @GetMapping("/{orderId}")
     public ResponseEntity<TopUpOrderResponse> cekStatus(Authentication authentication,

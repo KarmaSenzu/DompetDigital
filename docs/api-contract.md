@@ -176,30 +176,40 @@ Seluruh error yang ditangani Controller / `GlobalExceptionHandler` memiliki bent
   - `401 Unauthorized` — token tidak valid atau `"PIN transaksi salah"`.
   - `404 Not Found` — `"Nomor rekening penerima tidak ditemukan"`.
 
-#### 12) Buat Order Top Up Saldo via Midtrans Snap
+#### 12) Buat Order Top Up Saldo via iPaymu Direct Payment (VA & QRIS)
 - **Method & Path:** `POST /api/transaksi/topup` (Bearer token)
-- **Aturan:** Saldo **tidak** langsung bertambah dari endpoint ini. Endpoint membuat order pembayaran di Midtrans Snap berstatus `PENDING`. Saldo hanya bertambah setelah webhook Midtrans (`POST /api/webhooks/midtrans`) terverifikasi atau sinkronisasi status `settlement`.
+- **Aturan:** Saldo **tidak** langsung bertambah dari endpoint ini. Endpoint membuat transaksi langsung di iPaymu Sandbox (`POST /api/v2/payment/direct`) berstatus `PENDING` sehingga langsung tercatat di dashboard `sandbox.ipaymu.com` serta mengembalikan nomor Virtual Account atau QRIS string untuk ditampilkan di aplikasi. Saldo bertambah setelah webhook iPaymu (`POST /api/webhooks/ipaymu`) terverifikasi atau sinkronisasi status berhasil.
 - **Request Body:**
   ```json
   {
     "jumlah": 100000,
-    "catatan": "Isi saldo via Midtrans"
+    "catatan": "Top Up via Bank BNI",
+    "metodePembayaran": "va",
+    "channelPembayaran": "bni"
   }
   ```
+- **Pilihan `metodePembayaran` & `channelPembayaran`:**
+  - QRIS: `metodePembayaran: "qris"`, `channelPembayaran: "qris"` (default jika kosong)
+  - Virtual Account: `metodePembayaran: "va"`, `channelPembayaran`: `"bni"`, `"mandiri"`, `"cimb"`, atau `"bag"`
 - **Aturan:** `jumlah` wajib bilangan bulat Rupiah antara `10000` s.d. `10000000`.
 - **Response Sukses (`201 Created`):**
   ```json
   {
     "id": 1,
     "orderId": "TOPUP-8849271501-1797910000000-4821",
+    "gatewayTransactionId": "262659",
     "jumlah": 100000.00,
-    "catatan": "Isi saldo via Midtrans",
-    "metodePembayaran": null,
-    "snapToken": "66e4fa55-fdac-4ef9-91b5-733b97d1b862",
-    "redirectUrl": "https://app.sandbox.midtrans.com/snap/v2/vtweb/66e4fa55-fdac-4ef9-91b5-733b97d1b862",
+    "catatan": "Top Up via Bank BNI",
+    "metodePembayaran": "VA - BNI",
+    "channelPembayaran": "BNI",
+    "kodePembayaran": "000067436230",
+    "qrImageUrl": null,
+    "kadaluarsaPada": "2026-12-25 16:22:41",
+    "snapToken": "TOPUP-8849271501-1797910000000-4821",
+    "redirectUrl": null,
     "status": "PENDING",
-    "dibuatPada": "2026-12-21T16:10:00.123456",
-    "diperbaruiPada": "2026-12-21T16:10:00.123456"
+    "dibuatPada": "2026-12-24T16:10:00.123456",
+    "diperbaruiPada": "2026-12-24T16:10:00.123456"
   }
   ```
 
@@ -209,12 +219,12 @@ Seluruh error yang ditangani Controller / `GlobalExceptionHandler` memiliki bent
 
 #### 14) Cek & Sinkronisasi Status Order Top Up
 - **Method & Path:** `GET /api/transaksi/topup/{orderId}` (Bearer token)
-- **Fungsi:** Mengecek status order milik user login; jika masih `PENDING`, backend langsung menanyakan status ke Midtrans Sandbox Status API dan mengkreditkan saldo secara idempoten apabila sudah `settlement`.
+- **Fungsi:** Mengecek status order milik user login; jika masih `PENDING`, backend langsung menanyakan status ke iPaymu Sandbox (`/transaction` by `gatewayTransactionId` atau `/history` by `referenceId`) dan mengkreditkan saldo secara idempoten apabila sudah `Berhasil` (`status_code = 1`).
 - **Response (`200 OK`):** `TopUpOrderResponse` dengan `status` terbaru.
 
-#### 15) Webhook Notifikasi Midtrans (Server-to-Server)
-- **Method & Path:** `POST /api/webhooks/midtrans` (Publik, divalidasi lewat SHA-512 `signature_key`)
-- **Fungsi:** Menerima notifikasi `settlement`/`capture`/`expire`/`cancel`/`deny` dari server Midtrans, mengunci order dengan `FOR UPDATE`, menambah saldo user secara idempoten, dan mencatat buku besar `transaksi` (`jenis: TOPUP`).
+#### 15) Webhook Notifikasi iPaymu (`notifyUrl` / Tes Notify)
+- **Method & Path:** `POST /api/webhooks/ipaymu` (Publik, divalidasi lewat header `X-Signature` HMAC-SHA256 menggunakan `IPAYMU_VA`)
+- **Fungsi:** Menerima notifikasi status pembayaran (`form-urlencoded` maupun JSON) dari server iPaymu, mengunci order dengan `FOR UPDATE`, menambah saldo user secara idempoten, dan mencatat buku besar `transaksi` (`jenis: TOPUP`).
 
 #### 16) Riwayat Transaksi (Pagination)
 - **Method & Path:** `GET /api/transaksi?page=0&size=10` (Bearer token)

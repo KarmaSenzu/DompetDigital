@@ -70,6 +70,9 @@ dependencies {
     // Penyimpanan token JWT terenkripsi berbasis Android Keystore
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+    // Generator QR Code lokal untuk menampilkan QRIS iPaymu langsung di aplikasi
+    implementation("com.google.zxing:core:3.5.3")
+
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

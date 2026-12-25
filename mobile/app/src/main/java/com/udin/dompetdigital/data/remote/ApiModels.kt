@@ -65,14 +65,21 @@ data class TransferRequest(
 data class TopUpRequest(
     val jumlah: BigDecimal,
     val catatan: String? = null,
+    val metodePembayaran: String? = null,
+    val channelPembayaran: String? = null,
 )
 
 data class TopUpOrderResponse(
     val id: Long,
     val orderId: String,
+    val gatewayTransactionId: String?,
     val jumlah: BigDecimal,
     val catatan: String?,
     val metodePembayaran: String?,
+    val channelPembayaran: String?,
+    val kodePembayaran: String?,
+    val qrImageUrl: String?,
+    val kadaluarsaPada: String?,
     val snapToken: String?,
     val redirectUrl: String?,
     val status: String,

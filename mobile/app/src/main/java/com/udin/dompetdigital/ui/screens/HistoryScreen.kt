@@ -12,19 +12,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,16 +38,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.udin.dompetdigital.data.remote.RiwayatTransaksiResponse
 import com.udin.dompetdigital.data.repository.ApiResult
 import com.udin.dompetdigital.data.repository.DompetRepository
+import com.udin.dompetdigital.ui.components.LuxuryGoldSideOrnament
 import com.udin.dompetdigital.ui.components.TransactionItemRow
 import com.udin.dompetdigital.ui.theme.DompetColors
 import kotlinx.coroutines.launch
 
 /**
- * Layar riwayat transaksi lengkap dengan pagination (GET /api/transaksi?page=0&size=10).
+ * Layar riwayat transaksi lengkap dengan pagination (GET /api/transaksi?page=0&size=10),
+ * terhubung langsung ke cache StateFlow di DompetRepository, mendukung Pull-to-Refresh,
+ * dan menjaga posisi scroll saat berpindah antar tab.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     repository: DompetRepository,
@@ -51,127 +58,156 @@ fun HistoryScreen(
     onSesiHabis: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var daftarTransaksi by remember { mutableStateOf<List<RiwayatTransaksiResponse>>(emptyList()) }
-    var halamanSekarang by remember { mutableIntStateOf(0) }
-    var adaBerikutnya by remember { mutableStateOf(false) }
-    var loadingAwal by remember { mutableStateOf(true) }
+    val daftarTransaksi by repository.riwayatState.collectAsState()
+    val halamanSekarang by repository.riwayatHalamanSaatIni.collectAsState()
+    val adaBerikutnya by repository.riwayatAdaBerikutnya.collectAsState()
+
+    var loadingAwal by remember { mutableStateOf(daftarTransaksi.isEmpty()) }
+    var sedangRefreshManual by remember { mutableStateOf(false) }
     var loadingBerikutnya by remember { mutableStateOf(false) }
     var pesanError by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    fun muatHalaman(page: Int, reset: Boolean) {
-        if (reset) loadingAwal = true else loadingBerikutnya = true
+    fun muatHalaman(page: Int, paksaRefresh: Boolean, tampilkanIndikatorRefresh: Boolean = false) {
+        if (page == 0 && daftarTransaksi.isEmpty()) loadingAwal = true
+        if (page == 0 && tampilkanIndikatorRefresh) sedangRefreshManual = true
+        if (page > 0) loadingBerikutnya = true
         pesanError = null
+
         scope.launch {
-            when (val hasil = repository.ambilRiwayat(page = page, size = 10)) {
-                is ApiResult.Sukses -> {
-                    daftarTransaksi = if (reset) {
-                        hasil.data.data
-                    } else {
-                        daftarTransaksi + hasil.data.data
+            when (val hasil = repository.ambilRiwayat(page = page, size = 10, paksaRefresh = paksaRefresh)) {
+                is ApiResult.Sukses -> Unit
+                is ApiResult.Gagal -> {
+                    if (daftarTransaksi.isEmpty() || tampilkanIndikatorRefresh || page > 0) {
+                        pesanError = hasil.pesan
                     }
-                    halamanSekarang = hasil.data.halaman
-                    adaBerikutnya = hasil.data.adaBerikutnya
                 }
-                is ApiResult.Gagal -> pesanError = hasil.pesan
                 ApiResult.SesiHabis -> {
                     onSesiHabis()
                     return@launch
                 }
             }
             loadingAwal = false
+            sedangRefreshManual = false
             loadingBerikutnya = false
         }
     }
 
     LaunchedEffect(refreshTrigger) {
-        muatHalaman(page = 0, reset = true)
+        muatHalaman(page = 0, paksaRefresh = false, tampilkanIndikatorRefresh = false)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    Box(modifier = modifier.fillMaxSize()) {
+        LuxuryGoldSideOrnament(opasitas = 0.12f)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            Text(
-                text = "Riwayat Transaksi",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = DompetColors.BlackText,
-            )
-            IconButton(onClick = { muatHalaman(page = 0, reset = true) }) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Muat ulang riwayat",
-                    tint = DompetColors.BlackText,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (loadingAwal) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = DompetColors.PurplePrimary)
-            }
-        } else if (!pesanError.isNullOrBlank() && daftarTransaksi.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = DompetColors.White,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = pesanError!!,
-                    color = DompetColors.RedError,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(20.dp),
+                    text = "Riwayat Transaksi",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DompetColors.BlackText,
                 )
+                IconButton(
+                    onClick = {
+                        muatHalaman(page = 0, paksaRefresh = true, tampilkanIndikatorRefresh = true)
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Muat ulang riwayat",
+                        tint = DompetColors.BlackText,
+                    )
+                }
             }
-        } else if (daftarTransaksi.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = DompetColors.White,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Belum ada riwayat transaksi.",
-                    color = DompetColors.GreyText,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(22.dp),
-                )
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = DompetColors.White,
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            PullToRefreshBox(
+                isRefreshing = sedangRefreshManual,
+                onRefresh = {
+                    muatHalaman(page = 0, paksaRefresh = true, tampilkanIndikatorRefresh = true)
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(daftarTransaksi, key = { it.id }) { item ->
-                        TransactionItemRow(item = item)
+                if (loadingAwal && daftarTransaksi.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = DompetColors.GoldPrimary)
                     }
+                } else if (!pesanError.isNullOrBlank() && daftarTransaksi.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = DompetColors.White,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = pesanError!!,
+                            color = DompetColors.RedError,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                } else if (daftarTransaksi.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = DompetColors.White,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Belum ada riwayat transaksi.",
+                            color = DompetColors.GreyText,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(22.dp),
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = DompetColors.White,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(daftarTransaksi, key = { it.id }) { item ->
+                                TransactionItemRow(item = item)
+                                HorizontalDivider(color = DompetColors.BorderSubtle)
+                            }
 
-                    if (adaBerikutnya) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (loadingBerikutnya) {
-                                    CircularProgressIndicator(color = DompetColors.PurplePrimary)
-                                } else {
-                                    OutlinedButton(onClick = { muatHalaman(halamanSekarang + 1, reset = false) }) {
-                                        Text("Muat Lebih Banyak", color = DompetColors.PurplePrimary)
+                            if (adaBerikutnya) {
+                                item {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (loadingBerikutnya) {
+                                            CircularProgressIndicator(color = DompetColors.GoldPrimary)
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    muatHalaman(
+                                                        page = halamanSekarang + 1,
+                                                        paksaRefresh = true,
+                                                        tampilkanIndikatorRefresh = false,
+                                                    )
+                                                },
+                                            ) {
+                                                Text("Muat Lebih Banyak", color = DompetColors.GoldDark)
+                                            }
+                                        }
                                     }
                                 }
                             }

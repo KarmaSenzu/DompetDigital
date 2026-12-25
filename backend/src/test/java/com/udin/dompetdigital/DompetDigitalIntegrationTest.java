@@ -44,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -450,6 +451,24 @@ class DompetDigitalIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").exists());
+    }
+
+    @Test
+    void streamNotifikasiSse_butuhJwtDanMengirimEventTerhubung() throws Exception {
+        mockMvc.perform(get("/api/notifikasi/stream"))
+                .andExpect(status().isUnauthorized());
+
+        String tokenUdin = daftarDanLogin("Udin", "udin-sse@example.com", "password123");
+
+        MvcResult sseResult = mockMvc.perform(get("/api/notifikasi/stream")
+                        .header("Authorization", "Bearer " + tokenUdin))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        String isiStream = sseResult.getResponse().getContentAsString();
+        assertThat(isiStream).contains("terhubung");
+        assertThat(isiStream).contains("ok");
     }
 
     private String hmacSha256(String data, String key) throws Exception {

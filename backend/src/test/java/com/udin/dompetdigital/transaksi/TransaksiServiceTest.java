@@ -2,6 +2,7 @@ package com.udin.dompetdigital.transaksi;
 
 import com.udin.dompetdigital.common.ApiException;
 import com.udin.dompetdigital.common.HalamanResponse;
+import com.udin.dompetdigital.notifikasi.NotifikasiTransaksiEvent;
 import com.udin.dompetdigital.user.User;
 import com.udin.dompetdigital.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -43,13 +45,16 @@ class TransaksiServiceTest {
     @Mock
     private TransaksiRepository transaksiRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     private TransaksiService transaksiService;
 
     @BeforeEach
     void setUp() {
-        transaksiService = new TransaksiService(userRepository, transaksiRepository, passwordEncoder);
+        transaksiService = new TransaksiService(userRepository, transaksiRepository, passwordEncoder, eventPublisher);
     }
 
     @Test
@@ -81,6 +86,7 @@ class TransaksiServiceTest {
         InOrder urutanLock = inOrder(userRepository);
         urutanLock.verify(userRepository).findByIdForUpdate(2L);
         urutanLock.verify(userRepository).findByIdForUpdate(5L);
+        verify(eventPublisher).publishEvent(any(NotifikasiTransaksiEvent.class));
     }
 
     @Test

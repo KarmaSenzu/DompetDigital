@@ -2,6 +2,7 @@ package com.udin.dompetdigital;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Pintu masuk utama aplikasi Spring Boot (mirip public/index.php + artisan serve di Laravel).
@@ -9,6 +10,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * (Controller, Filter, Service, Repository, Entity) dan menyalakan server Tomcat di port 8080.
  */
 @SpringBootApplication
+@EnableScheduling
 public class DompetDigitalApplication {
 
     /**
